@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Тех. база">
 <title>Моя техническая база</title>
-<!-- Моя техническая база, версия 1.84 -->
+<!-- Моя техническая база, версия 1.85 -->
 <script>
 /* защита входа: экран блокировки включается до отрисовки программы */
 try{if(localStorage.getItem('techbase_lock')){var _k=+sessionStorage.getItem('techbase_keep')||0;sessionStorage.removeItem('techbase_keep');if(!(_k&&Date.now()-_k<10000))document.documentElement.classList.add('applock')}}catch(e){}
@@ -495,7 +495,7 @@ body.m-compact .card{padding-top:6px;padding-bottom:6px}
 <script>
 'use strict';
 /* ===== Константы и состояние ===== */
-const APP_VERSION='1.84';
+const APP_VERSION='1.85';
 const KEY='techbase_v1', BKEY='techbase_v1_backup', AKEY='techbase_v1_auto';
 const DEF_TABS=['Windows','SolidWorks','Excel','AutoCAD','Inventor','Chrome','Компьютер / ноутбук','Оргтехника'];
 const FIELDS=[['title','Название'],['hotkey','Горячая клавиша'],['command','Команда'],['desc','Описание'],['steps','Инструкция'],['note','Примечание']];
@@ -3789,11 +3789,17 @@ if(miniOk())document.documentElement.classList.add('mok');
 /* ===== Запуск ===== */
 initTreeDnD();
 (function(){
-  const v=window.visualViewport;if(!v)return;
+  /* во фрейме лаунчера (тот же сайт) клавиатура меняет только visualViewport верхнего окна: берём его и пересчитываем в координаты своего фрейма */
+  let host=window;
+  try{if(window.top!==window){void window.top.document;host=window.top}}catch(e){host=window}
+  const v=host.visualViewport;if(!v)return;
   const r=DOC.documentElement.style;
   const f=()=>{
     if(v.scale>1.01)return;
-    r.setProperty('--vvh',v.height+'px');r.setProperty('--vvt',v.offsetTop+'px');
+    let fy=0;
+    if(host!==window){try{fy=window.frameElement.getBoundingClientRect().top}catch(e){}}
+    const vt=Math.max(0,v.offsetTop-fy),bot=v.offsetTop+v.height-fy;
+    r.setProperty('--vvh',Math.max(120,bot-vt)+'px');r.setProperty('--vvt',vt+'px');
     const a=DOC.activeElement;
     if(a&&a.matches&&a.matches('.sheet-body input,.sheet-body textarea,.sheet-body select')&&!(a.tagName==='TEXTAREA'&&a.closest('.edf')))setTimeout(()=>{try{a.scrollIntoView({block:'center'})}catch(_){}},60);
   };
