@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Тех. база">
 <title>Моя техническая база</title>
-<!-- Моя техническая база, версия 1.85 -->
+<!-- Моя техническая база, версия 1.86 -->
 <script>
 /* защита входа: экран блокировки включается до отрисовки программы */
 try{if(localStorage.getItem('techbase_lock')){var _k=+sessionStorage.getItem('techbase_keep')||0;sessionStorage.removeItem('techbase_keep');if(!(_k&&Date.now()-_k<10000))document.documentElement.classList.add('applock')}}catch(e){}
@@ -429,6 +429,10 @@ body.m-strip{padding-bottom:0}
 body.m-compact #banner{display:none}
 body.m-compact .card .c-desc,body.m-compact .card .c-loc,body.m-compact .card .c-tags,body.m-compact .card .c-cmd{display:none}
 body.m-compact .card{padding-top:6px;padding-bottom:6px}
+.hmk{font-size:.85em}
+.card.hidn{outline:1.5px dashed var(--mut);outline-offset:-2px}
+.bn.hid{background:var(--bg);border:1.5px dashed var(--mut)}
+.ttl{-webkit-user-select:none;user-select:none}
 </style>
 </head>
 <body>
@@ -495,7 +499,7 @@ body.m-compact .card{padding-top:6px;padding-bottom:6px}
 <script>
 'use strict';
 /* ===== Константы и состояние ===== */
-const APP_VERSION='1.85';
+const APP_VERSION='1.86';
 const KEY='techbase_v1', BKEY='techbase_v1_backup', AKEY='techbase_v1_auto';
 const DEF_TABS=['Windows','SolidWorks','Excel','AutoCAD','Inventor','Chrome','Компьютер / ноутбук','Оргтехника'];
 const FIELDS=[['title','Название'],['hotkey','Горячая клавиша'],['command','Команда'],['desc','Описание'],['steps','Инструкция'],['note','Примечание']];
@@ -591,20 +595,26 @@ function normalize(d,keep){
     FIELDS.forEach(([k])=>o[k]=typeof e[k]==='string'?e[k]:'');
     return o;
   });
+  [['tabs'],['groups'],['entries']].forEach(([k])=>s[k].forEach((x,i)=>{const h=d[k][i].hid;if(h===1||h===2)x.hid=h}));
   return s;
 }
 function load(){
   let raw=null;
   try{raw=localStorage.getItem(KEY)}catch(e){storageFailed=true}
   if(raw){
-    try{const d=JSON.parse(raw);const er=validate(d,false);if(er)throw new Error(er);S=normalize(d);return}
+    try{const d=JSON.parse(raw);const er=validate(d,false);if(er)throw new Error(er);S=normalize(d);hidLoad();return}
     catch(e){try{localStorage.setItem(KEY+'_corrupt',raw)}catch(_){}corruptFound=true}
   }
-  S=defaults();save();
+  S=defaults();hidLoad();save();
 }
 function save(){
   try{stampAll()}catch(e){}
-  try{localStorage.setItem(KEY,JSON.stringify(S));if(storageFailed){storageFailed=false;renderBanner()}return true}
+  try{
+    const sp=hidSplit(S);
+    if(hCount(sp.p2)&&!hkey){for(const k of K3){sp.vis[k]=sp.vis[k].concat(sp.p2[k])}sp.p2=hEmpty()}   /* нет ключа - не теряем, оставляем в видимом */
+    localStorage.setItem(KEY,JSON.stringify(Object.assign({},S,{tabs:sp.vis.tabs,groups:sp.vis.groups,entries:sp.vis.entries})));
+    hidPersist(sp);
+    if(storageFailed){storageFailed=false;renderBanner()}return true}
   catch(e){storageFailed=true;renderBanner();return false}
 }
 const tab=id=>S.tabs.find(t=>t.id===id);
@@ -612,11 +622,229 @@ const grp=id=>S.groups.find(g=>g.id===id);
 const get=id=>S.entries.find(e=>e.id===id);
 const tabName=id=>tab(id)?tab(id).name:null;
 
+/* ===== Скрытые вкладки, группы и записи =====
+   Узел с флагом hid: 1 - скрыт без пароля, 2 - скрыт под пароль. Рабочее состояние S держит только видимое (и показанное).
+   При записи скрытое вырезается: уровень 1 уходит в ключ HKEY1 открытым JSON, уровень 2 шифруется (AES-GCM-256, PBKDF2-SHA256) в HKEY2.
+   Уровень узла = наибольший из его собственного и уровней вкладки и родительских групп. */
+const K3=['tabs','groups','entries'];
+const HKEY1=KEY+':hidp',HKEY2=KEY+':hidv';
+const hEmpty=()=>({tabs:[],groups:[],entries:[]});
+const hCount=a=>a.tabs.length+a.groups.length+a.entries.length;
+let H1=hEmpty(),H2=hEmpty(),H2blob=null,hkey=null,hsalt=null,hshown=0,hFails=0,hBlock=0,h2last='',h2chain=Promise.resolve(),hidAct=Date.now();
+function hidCfg(){const st=S.settings;if(!st.hid||typeof st.hid!=='object')st.hid={};const c=st.hid;if(typeof c.auto!=='boolean')c.auto=true;if(!(c.min>0))c.min=5;if(typeof c.lv1!=='boolean')c.lv1=true;if(typeof c.lv2!=='boolean')c.lv2=true;return c}
+function hidEff(st){
+  const tm=new Map(st.tabs.map(t=>[t.id,t])),gm=new Map(st.groups.map(g=>[g.id,g])),memo=new Map();
+  const tl=id=>{const t=tm.get(id);return t?(t.hid||0):0};
+  const gl=(id,n)=>{if(!id)return 0;if(memo.has(id))return memo.get(id);const g=gm.get(id);if(!g||n>200)return 0;memo.set(id,0);const l=Math.max(g.hid||0,tl(g.tabId),gl(g.parentId,n+1));memo.set(id,l);return l};
+  const r={t:new Map(),g:new Map(),e:new Map()};
+  st.tabs.forEach(t=>r.t.set(t.id,t.hid||0));
+  st.groups.forEach(g=>r.g.set(g.id,gl(g.id,0)));
+  st.entries.forEach(e=>r.e.set(e.id,Math.max(e.hid||0,tl(e.tabId),gl(e.groupId,0))));
+  return r;
+}
+function hidSplit(st){
+  const f=hidEff(st),o={vis:hEmpty(),p1:hEmpty(),p2:hEmpty()};
+  for(const [key,k] of [['tabs','t'],['groups','g'],['entries','e']])for(const x of st[key]){const l=f[k].get(x.id)||0;(l===2?o.p2:l===1?o.p1:o.vis)[key].push(x)}
+  return o;
+}
+function hidLoad(){
+  H1=hEmpty();H2=hEmpty();H2blob=null;hkey=null;hsalt=null;hshown=0;h2last='';
+  try{const r=localStorage.getItem(HKEY1);if(r){const d=JSON.parse(r);if(K3.every(k=>Array.isArray(d[k]))){const n=normalize(d,{});H1={tabs:n.tabs,groups:n.groups,entries:n.entries}}}}catch(e){}
+  try{H2blob=localStorage.getItem(HKEY2)}catch(e){}
+  if(S){const sp=hidSplit(S);if(hCount(sp.p1)){const mv=new Set([].concat(sp.p1.tabs,sp.p1.groups,sp.p1.entries));for(const k of K3){H1[k]=H1[k].concat(sp.p1[k]);S[k]=S[k].filter(x=>!mv.has(x))}}}
+}
+function hidPersist(sp){
+  const a=hEmpty();for(const k of K3)a[k]=H1[k].concat(sp.p1[k]);
+  try{hCount(a)?localStorage.setItem(HKEY1,JSON.stringify(a)):localStorage.removeItem(HKEY1)}catch(e){}
+  if(hkey){const f=hEmpty();for(const k of K3)f[k]=H2[k].concat(sp.p2[k]);const str=JSON.stringify(f);if(str!==h2last){h2last=str;hidSave2(str)}}
+}
+const hb64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
+const hub64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const hidCryptoOk=()=>!!(window.crypto&&crypto.subtle);
+async function hDerive(pw,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:150000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function hEnc(key,salt,str){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(str));return {v:1,s:hb64(salt),i:hb64(iv),c:hb64(new Uint8Array(ct))}}
+async function hDec(key,b){const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:hub64(b.i)},key,hub64(b.c));return new TextDecoder().decode(pt)}
+function hidSave2(str){const key=hkey,salt=hsalt;h2chain=h2chain.then(async()=>{const b=JSON.stringify(await hEnc(key,salt,str));localStorage.setItem(HKEY2,b);H2blob=b}).catch(()=>{})}
+const hidFlush=()=>h2chain.catch(()=>{});
+async function hidRelock(){await hidFlush();hkey=null;hsalt=null;H2=hEmpty();h2last=''}
+function hidNodes(d){const n=normalize({tabs:d.tabs||[],groups:d.groups||[],entries:d.entries||[]},{});return {tabs:n.tabs,groups:n.groups,entries:n.entries}}
+async function hidPwDlg(title,text,confirm){
+  const el=DOC.createElement('div');
+  el.innerHTML=(text?'<p>'+esc(text)+'</p>':'')+'<div class="fld"><label>Пароль</label><input type="password" autocomplete="off" data-p1></div>'+(confirm?'<div class="fld"><label>Ещё раз</label><input type="password" autocomplete="off" data-p2></div>':'');
+  el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const b=DOC.querySelector('.dlg .dbtns .pri');if(b)b.click()}});
+  const r=await dlg({title,node:el,buttons:[{label:'Отмена',value:null},{label:'Готово',value:'ok',kind:'pri'}]});
+  if(r.v!=='ok')return null;
+  const a=$('[data-p1]',el).value;
+  if(confirm){const b=$('[data-p2]',el).value;if(a!==b){await info('Пароли не совпали','Введите один и тот же пароль дважды.');return null}}
+  return a;
+}
+async function hidSetupPw(){
+  const pw=await hidPwDlg('Пароль для скрытого','Придумайте пароль для записей, скрытых под пароль. Он отдельный от защиты входа. Восстановить его нельзя: если забудете, скрытое под паролем будет потеряно (сохранится только возможность удалить хранилище).',true);
+  if(pw===null)return false;
+  if(pw.length<4){await info('Пароль слишком короткий','Нужно не менее 4 символов.');return false}
+  const salt=crypto.getRandomValues(new Uint8Array(16)),key=await hDerive(pw,salt);
+  const b=JSON.stringify(await hEnc(key,salt,JSON.stringify(hEmpty())));
+  try{localStorage.setItem(HKEY2,b)}catch(e){await info('Не удалось сохранить','Браузер не даёт записать хранилище.');return false}
+  H2blob=b;hkey=key;hsalt=salt;H2=hEmpty();h2last=JSON.stringify(H2);return true;
+}
+async function hidUnlockDlg(){
+  for(;;){
+    if(Date.now()<hBlock){await info('Подождите','После нескольких неверных паролей вход временно закрыт. Попробуйте через '+Math.ceil((hBlock-Date.now())/1000)+' с.');return false}
+    const pw=await hidPwDlg('Пароль скрытого','Введите пароль, чтобы открыть скрытое под паролем.',false);
+    if(pw===null)return false;
+    try{
+      const b=JSON.parse(H2blob),salt=hub64(b.s),key=await hDerive(pw,salt),d=JSON.parse(await hDec(key,b));
+      hkey=key;hsalt=salt;H2=hidNodes(d);h2last=JSON.stringify(H2);hFails=0;return true;
+    }catch(e){
+      hFails++;
+      if(hFails>=5){hFails=0;hBlock=Date.now()+30000;await info('Неверный пароль','Пять неверных попыток. Вход закрыт на 30 секунд.');return false}
+      await info('Неверный пароль','Осталось попыток: '+(5-hFails)+'.');
+    }
+  }
+}
+async function hidKey2(){
+  if(hkey)return true;
+  if(!hidCryptoOk()){await info('Шифрование недоступно','В этом браузере или на этой странице шифрование недоступно (нужно безопасное соединение https). Скрыть под пароль нельзя; можно скрыть без пароля.');return false}
+  return H2blob?hidUnlockDlg():hidSetupPw();
+}
+function hidCut(){
+  const sp=hidSplit(S),mv=new Set(),m1=hEmpty(),m2=hEmpty();
+  if(hshown<1)for(const k of K3){sp.p1[k].forEach(x=>mv.add(x));m1[k]=sp.p1[k]}
+  if(hshown<2)for(const k of K3){sp.p2[k].forEach(x=>mv.add(x));m2[k]=sp.p2[k]}
+  if(!mv.size)return false;
+  for(const k of K3){S[k]=S[k].filter(x=>!mv.has(x));H1[k]=H1[k].concat(m1[k]);H2[k]=H2[k].concat(m2[k])}
+  hidFix();
+  return true;
+}
+function hidFix(){
+  if(!S.tabs.some(t=>t.id===curTab))curTab=S.tabs[0]?S.tabs[0].id:null;
+  if(S.settings.lastTab&&!S.tabs.some(t=>t.id===S.settings.lastTab))S.settings.lastTab=curTab;
+  selMode=false;sel.clear();
+}
+function hidSanitize(){
+  const ids=new Set();for(const a of [H1,H2])for(const k of K3)a[k].forEach(x=>ids.add(x.id));
+  const sp=hidSplit(S),drop=new Set();
+  for(const [lv,p] of [[1,sp.p1],[2,sp.p2]])if(hshown<lv)for(const k of K3)p[k].forEach(x=>drop.add(x));
+  for(const k of K3)S[k]=S[k].filter(x=>!ids.has(x.id)&&!drop.has(x));
+  hidFix();
+}
+async function hidShow(level){
+  if(level===2){
+    if(!H2blob){toast('Скрытого под паролем пока нет');return false}
+    if(!await hidKey2())return false;
+  }else if(!hCount(H1)&&!hshown){toast('Скрытого без пароля нет');return false}
+  for(const k of K3){S[k]=S[k].concat(H1[k]);H1[k]=[]}
+  if(level===2)for(const k of K3){S[k]=S[k].concat(H2[k]);H2[k]=[]}
+  S.tabs.sort((a,b)=>((a.o===undefined?1e12:a.o)-(b.o===undefined?1e12:b.o)));
+  hshown=Math.max(hshown,level);hidAct=Date.now();
+  save();render();return true;
+}
+async function hidHide(){
+  if(!hshown)return;
+  [...stack].forEach(x=>{try{x.close?x.close():x.esc()}catch(e){}});
+  hshown=0;hidCut();save();
+  await hidRelock();
+  render();
+}
+async function hidSetFlag(kind,id,level){
+  const n=kind==='t'?tab(id):kind==='g'?grp(id):get(id);if(!n)return;
+  if(kind==='t'&&id==='inbox')return info('Нельзя скрыть','Вкладку «Входящие» скрыть нельзя.');
+  if(level===2&&!await hidKey2())return;
+  if(level)n.hid=level;else delete n.hid;
+  hidCut();save();
+  if(hshown<2&&hkey)await hidRelock();
+  render();
+  toast(level?'Скрыто'+(level===2?' под пароль':'')+(hshown>=level?' (сейчас показано, исчезнет при «Скрыть снова»)':'. Вернуть: меню → «Показать скрытые»'):'Скрытие снято');
+}
+async function hidDialog(kind,id){
+  const n=kind==='t'?tab(id):kind==='g'?grp(id):get(id);if(!n)return;
+  if(n.hid)return hidSetFlag(kind,id,0);
+  const c=hidCfg(),what=kind==='t'?'вкладка «'+n.name+'» со всем содержимым':kind==='g'?'группа «'+n.name+'» со всем содержимым':'запись «'+titleOf(n)+'»';
+  if(!c.lv1&&!c.lv2)return info('Скрытие отключено','Включите уровни скрытия в меню → Ещё → «Синхронизация, копии и данные» → «Скрытое».');
+  const sy=!!syncCfg();
+  const b=[{label:'Отмена',value:null}];if(c.lv1)b.push({label:'Без пароля',value:1,kind:c.lv2?'':'pri'});if(c.lv2)b.push({label:'Под пароль',value:2,kind:'pri'});
+  const r=await dlg({title:'Скрыть',html:'<p>Скрыть: '+esc(what)+'.</p><p><b>Без пароля</b> — пропадёт из списков и поиска; вернуть можно через меню «Показать скрытые».'+(sy?' При синхронизации уйдёт в облако с пометкой «скрыто», в открытом виде.':'')+'</p><p><b>Под пароль</b> — то же, но хранится зашифрованным, показать можно только по паролю.'+(sy?' В облако не отправляется: при следующей синхронизации копия исчезнет из облака и с других устройств.':'')+'</p>',buttons:b});
+  if(r.v)await hidSetFlag(kind,id,r.v);
+}
+function hidPack(){
+  const sp=hidSplit(S),o={},p=hEmpty();for(const k of K3)p[k]=H1[k].concat(sp.p1[k]);
+  if(hCount(p))o.hidp=p;
+  if(H2blob){try{o.hidv=JSON.parse(H2blob)}catch(e){}}
+  return o;
+}
+const hidVis=()=>hidSplit(S).vis;
+function hidSnap(){return {H1,H2blob}}
+function hidRestore(d,snap){
+  if(snap===true){hshown=0;hkey=null;hsalt=null;H2=hEmpty();h2last='';return}
+  hshown=0;hkey=null;hsalt=null;H2=hEmpty();h2last='';H1=hEmpty();
+  if(d.hidp&&K3.every(k=>Array.isArray(d.hidp[k])))H1=hidNodes(d.hidp);
+  const b=d.hidv&&d.hidv.c?JSON.stringify(d.hidv):null;H2blob=b;
+  try{b?localStorage.setItem(HKEY2,b):localStorage.removeItem(HKEY2)}catch(e){}
+  const sp=hidSplit(S);if(hCount(sp.p1)||hCount(sp.p2)){const mv=new Set([].concat(sp.p1.tabs,sp.p1.groups,sp.p1.entries,sp.p2.tabs,sp.p2.groups,sp.p2.entries));for(const k of K3){H1[k]=H1[k].concat(sp.p1[k],sp.p2[k]);S[k]=S[k].filter(x=>!mv.has(x))}}
+}
+function hidUndoRestore(sn){H1=sn.H1;H2blob=sn.H2blob;hshown=0;hkey=null;hsalt=null;H2=hEmpty();h2last='';try{sn.H2blob?localStorage.setItem(HKEY2,sn.H2blob):localStorage.removeItem(HKEY2)}catch(e){}}
+function hidSyncSet(){const sp=hidSplit(S),o=hEmpty();for(const k of K3)o[k]=sp.vis[k].concat(sp.p1[k],H1[k]);return o}
+function hidApplySync(F){
+  const keep2=hidSplit(S).p2,sp=hidSplit(F);
+  H1=hEmpty();
+  for(const k of K3){
+    S[k]=sp.vis[k].concat(hshown>=1?sp.p1[k]:[],keep2[k],sp.p2[k]);
+    if(hshown<1)H1[k]=sp.p1[k];
+  }
+}
+/* настройки */
+function hidSettingsNode(){
+  const c=hidCfg(),el=DOC.createElement('div');
+  el.innerHTML='<div class="vh">Скрытое</div><p class="hint">Скрыть вкладку, группу, подгруппу или запись можно в их меню («Скрыть…»). Скрытое пропадает из списков и поиска, возвращается через меню → «Показать скрытые» (без пароля) или «Показать скрытое под паролем».</p>'+
+   '<div class="chk"><input type="checkbox" id="hAuto"'+(c.auto?' checked':'')+'><label for="hAuto">Скрывать автоматически: при сворачивании, по бездействию, при блокировке</label></div>'+
+   '<div class="fld"><label>Бездействие до автоскрытия, минут</label><select id="hMin">'+[1,2,5,10,30].map(m=>'<option value="'+m+'"'+(c.min===m?' selected':'')+'>'+m+'</option>').join('')+'</select></div>'+
+   '<div class="chk"><input type="checkbox" id="hLv1"'+(c.lv1?' checked':'')+'><label for="hLv1">Разрешить скрытие без пароля</label></div>'+
+   '<div class="chk"><input type="checkbox" id="hLv2"'+(c.lv2?' checked':'')+'><label for="hLv2">Разрешить скрытие под пароль</label></div>'+
+   '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn" data-h="pw">Сменить пароль скрытого</button><button class="btn dng" data-h="wipe">Удалить хранилище под паролем</button></div>';
+  $('#hAuto',el).onchange=e=>{c.auto=e.target.checked;save()};
+  $('#hMin',el).onchange=e=>{c.min=+e.target.value;save()};
+  $('#hLv1',el).onchange=e=>{c.lv1=e.target.checked;save()};
+  $('#hLv2',el).onchange=e=>{c.lv2=e.target.checked;save()};
+  el.addEventListener('click',async e=>{
+    const b=e.target.closest('[data-h]');if(!b)return;
+    if(b.dataset.h==='pw'){
+      if(!H2blob)return info('Хранилища нет','Скрытого под паролем пока нет, пароль не задан.');
+      if(!await hidKey2())return;
+      const pw=await hidPwDlg('Новый пароль скрытого','Введите новый пароль. Старый перестанет действовать.',true);
+      if(pw===null){if(hshown<2)await hidRelock();return}
+      if(pw.length<4){await info('Пароль слишком короткий','Нужно не менее 4 символов.');if(hshown<2)await hidRelock();return}
+      const salt=crypto.getRandomValues(new Uint8Array(16));hkey=await hDerive(pw,salt);hsalt=salt;h2last='';
+      save();await hidFlush();if(hshown<2)await hidRelock();
+      info('Пароль изменён','Новый пароль действует. Резервные копии, сделанные раньше, открываются старым паролем.');
+    }else if(b.dataset.h==='wipe'){
+      if(!H2blob)return info('Хранилища нет','Скрытого под паролем пока нет.');
+      if(!await ask('Удалить хранилище под паролем?','Все записи, группы и вкладки, скрытые под пароль, будут удалены без возможности восстановления. Используйте, только если пароль забыт.','Удалить навсегда',true))return;
+      const sp=hidSplit(S),mv=new Set([].concat(sp.p2.tabs,sp.p2.groups,sp.p2.entries));
+      for(const k of K3)S[k]=S[k].filter(x=>!mv.has(x));
+      H2=hEmpty();H2blob=null;hkey=null;hsalt=null;h2last='';hshown=Math.min(hshown,1);
+      try{localStorage.removeItem(HKEY2)}catch(x){}
+      hidFix();save();render();toast('Хранилище под паролем удалено');
+    }
+  });
+  return el;
+}
+/* автоскрытие и вызов */
+['pointerdown','keydown','touchstart','wheel'].forEach(t=>onDoc(t,()=>{hidAct=Date.now()},{passive:true,capture:true}));
+setInterval(()=>{if(hshown&&S&&hidCfg().auto&&Date.now()-hidAct>hidCfg().min*60000&&!(curDirty&&curDirty()))hidHide()},10000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&hshown&&!pip&&hidCfg().auto&&!(curDirty&&curDirty()))hidHide()});
+onDoc('keydown',e=>{
+  if(!e.ctrlKey||!e.shiftKey||e.altKey||e.metaKey||lkIsLocked())return;
+  const k=(e.key||'').toLowerCase();
+  if(k==='h'||k==='р'||e.code==='KeyH'){e.preventDefault();hshown?hidHide():hidShow(1)}
+});
+{let t=0;const clr=()=>{clearTimeout(t)};
+ const tt=$('.ttl');if(tt){tt.addEventListener('pointerdown',()=>{clr();t=setTimeout(()=>{hshown?hidHide():hidShow(1)},800)});['pointerup','pointerleave','pointercancel'].forEach(ev=>tt.addEventListener(ev,clr))}}
+
 /* ===== Действия с отменой ===== */
 function act(fn,msg){
   const snap=JSON.stringify(S);
   fn();save();render();
-  if(msg)toast(msg,()=>{const st=S.settings;S=JSON.parse(snap);S.settings=st;save();render()});
+  if(msg)toast(msg,()=>{const st=S.settings;S=JSON.parse(snap);S.settings=st;hidSanitize();save();render()});
 }
 let toastT;
 function toast(msg,undo){
@@ -841,7 +1069,7 @@ function cardPreview(e){
 }
 function cardHTML(e,o={}){
   const T=o.terms||[];
-  let h='<article class="card'+(selMode&&sel.has(e.id)?' sel':'')+'" data-id="'+e.id+'" data-kind="e" role="button" tabindex="0">'+(selMode?'<span class="selbox"><input type="checkbox" data-a="sel"'+(sel.has(e.id)?' checked':'')+' aria-label="Выбрать"></span>':'')+'<div class="c-main"><div class="c-title">'+hl(titleOf(e),T)+(e.favG&&view!=='fav'?'<span class="fg">в избранном</span>':'')+'</div>';
+  let h='<article class="card'+(selMode&&sel.has(e.id)?' sel':'')+(e.hid?' hidn':'')+'" data-id="'+e.id+'" data-kind="e" role="button" tabindex="0">'+(selMode?'<span class="selbox"><input type="checkbox" data-a="sel"'+(sel.has(e.id)?' checked':'')+' aria-label="Выбрать"></span>':'')+'<div class="c-main"><div class="c-title">'+(e.hid?'<span class="hmk" title="Скрытая запись">👁</span> ':'')+hl(titleOf(e),T)+(e.favG&&view!=='fav'?'<span class="fg">в избранном</span>':'')+'</div>';
   if(e.hotkey)h+='<div class="c-keys">'+keysHTML(e.hotkey)+'</div>';
   if(e.command&&e.title)h+='<div class="c-cmd">'+hl(e.command.split('\n')[0],T)+'</div>';
   if(T.length)h+=snippet(e,T);else{const pv=cardPreview(e);if(pv)h+='<div class="c-desc">'+rich(pv,0,1)+'</div>'}
@@ -865,7 +1093,7 @@ function render(){
 function renderHeader(){
   const t=$('#tabs');
   t.innerHTML='<button class="chip'+(view==='fav'?' on':'')+'" data-v="fav" aria-label="Избранное и недавние" title="Избранное и недавние">★</button>'+
-    S.tabs.map(x=>'<button class="chip'+(view==='tab'&&x.id===curTab?' on':'')+'" data-t="'+x.id+'">'+esc(x.name)+(x.id==='inbox'?' <span class="cnt">'+S.entries.filter(e=>e.tabId==='inbox'&&e.status==='active').length+'</span>':'')+'</button>').join('');
+    S.tabs.map(x=>'<button class="chip'+(view==='tab'&&x.id===curTab?' on':'')+'" data-t="'+x.id+'">'+(x.hid?'👁 ':'')+esc(x.name)+(x.id==='inbox'?' <span class="cnt">'+S.entries.filter(e=>e.tabId==='inbox'&&e.status==='active').length+'</span>':'')+'</button>').join('');
   const on=$('.chip.on',t);if(on)t.scrollLeft=on.offsetLeft-t.clientWidth/2+on.clientWidth/2;
   const isTab=view==='tab'&&S.tabs.length>0;
   const bs=$('#btnScope'),ba=$('#btnArch'),br=$('#btnReorder');
@@ -898,6 +1126,7 @@ function renderBanner(){
   if(st.remind&&S.entries.length&&Date.now()>(st.snoozeUntil||0)&&Date.now()-base>14*DAY){
     h+='<div class="bn"><span>'+(st.lastExport?'Последний экспорт был более 14 дней назад. ':'Экспорт ещё не делался. ')+'Рекомендуется сохранить резервную копию.</span><button class="btn sm pri" data-b="export">Экспортировать сейчас</button><button class="btn sm" data-b="snooze">Напомнить позже</button></div>';
   }
+  if(hshown)h='<div class="bn hid"><span>👁 Показано скрытое'+(hshown===2?' (в том числе под паролем)':'')+'</span><button data-b="hidhide">Скрыть снова</button></div>'+h;
   b.innerHTML=h;
 }
 function head(title,extra){return '<div class="tb"><h2>'+esc(title)+'</h2>'+(extra||'')+'</div>'}
@@ -1006,7 +1235,7 @@ function groupBlockHTML(map,g,seen){
   let h='<div class="gblock" data-id="'+g.id+'" data-kind="g"><div class="gh" data-g="'+g.id+'">';
   if(reorder)h+='<span class="grip" aria-label="Перетащить">⠿</span>';
   if(selMode){const gi=groupEntryIds(g.id);h+='<span class="selbox"><input type="checkbox" data-a="gsel"'+(gi.length&&gi.every(x=>sel.has(x))?' checked':'')+' aria-label="Выбрать всю группу"></span>'}
-  h+='<button class="gt" data-a="gtoggle">'+(g.collapsed?'▸':'▾')+' '+esc(g.name)+' <span class="cnt">'+n+'</span></button>';
+  h+='<button class="gt" data-a="gtoggle">'+(g.collapsed?'▸':'▾')+' '+(g.hid?'👁 ':'')+esc(g.name)+' <span class="cnt">'+n+'</span></button>';
   if(reorder)h+='<button class="mv" data-a="gup" aria-label="Вверх">↑</button><button class="mv" data-a="gdown" aria-label="Вниз">↓</button>';
   else if(!selMode)h+='<button class="gadd" data-a="gadd" aria-label="Добавить запись в группу">+</button><button class="dots" data-a="gmenu" aria-label="Настройки группы">⋯</button>';
   h+='</div>';
@@ -1197,7 +1426,7 @@ function groupMenu(gid){
   const draw=()=>{
     const I=(a,l)=>'<button data-a="'+a+'">'+l+'</button>';
     sh.body.innerHTML='<div class="menu">'+I('gaddrec','＋ Добавить запись в группу')+I('grename','✎ Переименовать')+I('gsub','Подгруппа')+I('garchive','В архив')+I('gdelete','🗑 Удалить группу')+
-      (more?I('gdup','Дублировать группу')+I('gmove','Переместить в группу')+I('gtab','Перенести в другую вкладку')+I('gcopy','Копировать в другую вкладку'):'')+
+      (more?I('gdup','Дублировать группу')+I('gmove','Переместить в группу')+I('gtab','Перенести в другую вкладку')+I('gcopy','Копировать в другую вкладку')+I('ghide',g.hid?'👁 Убрать скрытие':'👁 Скрыть…'):'')+
       '<button data-a="gmore">'+(more?'Свернуть ▴':'Ещё ▾')+'</button></div>';
   };
   draw();
@@ -1216,6 +1445,7 @@ async function groupAction(gid,a){
     case 'gsub':await newGroup(gid);break;
     case 'garchive':act(()=>tagBundle(gid,'archive'),'Группа «'+g.name+'» отправлена в архив');break;
     case 'gdelete':await deleteGroup(gid);break;
+    case 'ghide':hidDialog('g',gid);break;
     case 'gdup':act(()=>{cloneGroup(gid,g.tabId,g.parentId,' (копия)',true)},'Группа продублирована');break;
     case 'gmove':{
       const d=await pickDest('Переместить в группу','Выберите группу назначения.',g.tabId,g.parentId,{lockTab:true,excl:subtreeIds(gid),rootLabel:'В корень вкладки'});
@@ -1468,6 +1698,7 @@ $('#fab2').onclick=()=>openQuick();
 $('#btnKeys').onclick=()=>openKeySearch();
 $('#banner').addEventListener('click',e=>{
   const b=e.target.closest('[data-b]');if(!b)return;
+  if(b.dataset.b==='hidhide'){hidHide();return}
   if(b.dataset.b==='export')doExport();
   else{S.settings.snoozeUntil=Date.now()+3*DAY;save();renderBanner()}
 });
@@ -1604,6 +1835,7 @@ async function entryAction(id,a,sh){
     case 'fav':e.fav=!e.fav;save();render();if(sh&&sh.redraw)sh.redraw();break;
     case 'favg':e.favG=!e.favG;save();render();if(sh&&sh.redraw)sh.redraw();toast(e.favG?'Запись добавлена в Избранное (вкладка ★)':'Запись убрана из Избранного');break;
     case 'dup':close();dupEntry(id);break;
+    case 'hide':close();hidDialog('e',id);break;
     case 'move':if(await moveEntry(id))close();break;
     case 'archive':close();act(()=>{e.status='archive';e.meta={tab:tabName(e.tabId),group:e.groupId?groupPath(e.groupId):null};e.bundle=null},'Запись отправлена в архив');break;
     case 'trash':if(await deleteEntry(id))close();break;
@@ -1623,6 +1855,7 @@ function entryMenu(id,parent){
   const I=(a,l)=>'<button data-a="'+a+'">'+l+'</button>';
   el.innerHTML=I('edit','✎ Редактировать')+I('fav',e.fav?'★ Открепить сверху':'☆ Закрепить наверху')+I('favg',e.favG?'Убрать из Избранного (вкладка ★)':'Разместить в Избранном (вкладка ★)')+I('dup','Дублировать')+I('move','Переместить в другое место')+I('sel','☑ Выбрать несколько')+I('archive','В архив')+I('trash','🗑 Удалить')+
     ((view!=='tab'||curTab!==e.tabId||q)&&tab(e.tabId)?I('show','Показать во вкладке'):'');
+  el.insertAdjacentHTML('beforeend',I('hide',e.hid?'👁 Убрать скрытие':'👁 Скрыть…'));
   const sh=sheet({title:titleOf(e),body:el});
   el.addEventListener('click',ev=>{
     const b=ev.target.closest('[data-a]');if(!b)return;
@@ -2344,7 +2577,7 @@ function openForm(id,ctx){
     init=JSON.stringify(raw());sh.close();
     const okSave=save();render();
     const dupE=(()=>{const cur=e||S.entries[S.entries.length-1];if(!cur||!cur.hotkey)return null;const k=comboSet(cur.hotkey);if(!k)return null;const kk=k.join('|');return S.entries.find(o=>o!==cur&&o.status==='active'&&o.tabId===cur.tabId&&entryCombos(o,false).some(c=>c.key===kk))||null})();
-    toast(okSave?(dupE?'Запись сохранена. Такая клавиша уже есть в «'+titleOf(dupE)+'»':'Запись сохранена'):'Не удалось сохранить в браузере — сделайте экспорт',okSave&&snap?()=>{const st=S.settings;S=JSON.parse(snap);S.settings=st;save();render()}:null);
+    toast(okSave?(dupE?'Запись сохранена. Такая клавиша уже есть в «'+titleOf(dupE)+'»':'Запись сохранена'):'Не удалось сохранить в браузере — сделайте экспорт',okSave&&snap?()=>{const st=S.settings;S=JSON.parse(snap);S.settings=st;hidSanitize();save();render()}:null);
     if(next)openForm(null,gid?{groupId:gid}:null);
   };
   ok.onclick=()=>commit(false);more.onclick=()=>commit(true);
@@ -2470,7 +2703,7 @@ function openQuick(){
     S.entries.push({id:uid(),tabId:ib.id,groupId:null,title:'',hotkey:'',command:'',desc:t,steps:'',note:'',keylist:[],cmdlist:[],tags:[],fav:false,favG:false,status:'active',o:nextO(ib.id,null),favO:null,bundle:null,created:now,updated:now,attachments:[],meta:null,opens:0,opened:0});
     ta.value='';sh.close();
     const okS=save();render();
-    toast(okS?'Сохранено во «Входящие»':'Не удалось сохранить в браузере — сделайте экспорт',okS?()=>{const st=S.settings;S=JSON.parse(snap);S.settings=st;save();render()}:null);
+    toast(okS?'Сохранено во «Входящие»':'Не удалось сохранить в браузере — сделайте экспорт',okS?()=>{const st=S.settings;S=JSON.parse(snap);S.settings=st;hidSanitize();save();render()}:null);
   };
   ok.onclick=go;
   ta.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&(ev.ctrlKey||ev.metaKey)){ev.preventDefault();go()}});
@@ -2483,7 +2716,7 @@ function openManager(cfg){
   const draw=()=>{
     const items=cfg.items();
     sh.body.innerHTML=(cfg.hint?'<p class="hint">'+cfg.hint+'</p>':'')+
-      (items.length?'<div class="srt">'+items.map(i=>'<div class="row" data-id="'+i.id+'"><span class="grip">⠿</span><span class="nm">'+esc(i.name)+'<small>'+esc(i.sub||'')+'</small></span><button class="mv" data-a="up" aria-label="Вверх">↑</button><button class="mv" data-a="down" aria-label="Вниз">↓</button><button class="mv" data-a="ren" aria-label="Переименовать">✎</button>'+(cfg.arch?'<button class="mv'+(i.arch==='hide'?' off':'')+'" data-a="arch" aria-label="Раздел Архив во вкладке: '+(i.arch==='hide'?'скрыт':'виден')+'" title="Раздел «Архив» в этой вкладке: '+(i.arch==='hide'?'скрыт':'виден')+'">🗄</button>':'')+'<button class="mv" data-a="del" aria-label="Удалить">🗑</button></div>').join('')+'</div>':'<p class="hint">'+cfg.empty+'</p>')+
+      (items.length?'<div class="srt">'+items.map(i=>'<div class="row" data-id="'+i.id+'"><span class="grip">⠿</span><span class="nm">'+esc(i.name)+'<small>'+esc(i.sub||'')+'</small></span><button class="mv" data-a="up" aria-label="Вверх">↑</button><button class="mv" data-a="down" aria-label="Вниз">↓</button><button class="mv" data-a="ren" aria-label="Переименовать">✎</button>'+(cfg.arch?'<button class="mv'+(i.arch==='hide'?' off':'')+'" data-a="arch" aria-label="Раздел Архив во вкладке: '+(i.arch==='hide'?'скрыт':'виден')+'" title="Раздел «Архив» в этой вкладке: '+(i.arch==='hide'?'скрыт':'виден')+'">🗄</button>':'')+(cfg.hide?'<button class="mv'+(i.hid?' off':'')+'" data-a="hid" aria-label="Скрыть вкладку" title="Скрыть вкладку">👁</button>':'')+'<button class="mv" data-a="del" aria-label="Удалить">🗑</button></div>').join('')+'</div>':'<p class="hint">'+cfg.empty+'</p>')+
       '<div class="addrow"><input data-n placeholder="'+cfg.ph+'" autocomplete="off"><button class="btn pri" data-a="add">Добавить</button></div>';
     const box=$('.srt',sh.body);
     if(box)makeSortable(box,'.row',ids=>{reorderSubset(cfg.arr(),ids);save();render();draw()});
@@ -2498,6 +2731,7 @@ function openManager(cfg){
       case 'ren':{const cur=cfg.items().find(i=>i.id===id);const n=await promptName('Новое название',cur.name);if(n){cfg.rename(id,n);save();render();draw()}break}
       case 'up':case 'down':{const ids=cfg.items().map(i=>i.id),i=ids.indexOf(id),j=i+(b.dataset.a==='up'?-1:1);if(j<0||j>=ids.length)return;[ids[i],ids[j]]=[ids[j],ids[i]];reorderSubset(cfg.arr(),ids);save();render();draw();break}
       case 'arch':cfg.toggleArch(id);save();render();draw();break;
+      case 'hid':await cfg.hide(id);draw();break;
       case 'del':if(await cfg.del(id))draw();break;
     }
   });
@@ -2505,7 +2739,8 @@ function openManager(cfg){
 function openTabs(){
   openManager({title:'Вкладки',arch:true,toggleArch:id=>{const t=tab(id);t.arch=t.arch==='hide'?'show':'hide'},hint:'Перетащите ⠿ или используйте стрелки, чтобы изменить порядок. Кнопка 🗄 показывает или скрывает раздел «Архив» в самой вкладке (скрытый архив доступен через кнопку «Архив» рядом с поиском).',ph:'Новая вкладка',empty:'Вкладок нет.',
     arr:()=>S.tabs,
-    items:()=>S.tabs.map(t=>{const n=S.entries.filter(e=>e.tabId===t.id&&e.status!=='trash').length;return {id:t.id,name:t.name,arch:t.arch,sub:n?n+' '+pl(n,['запись','записи','записей']):''}}),
+    hide:id=>hidDialog('t',id),
+    items:()=>S.tabs.map(t=>{const n=S.entries.filter(e=>e.tabId===t.id&&e.status!=='trash').length;return {id:t.id,name:t.name,arch:t.arch,hid:t.hid,sub:n?n+' '+pl(n,['запись','записи','записей']):''}}),
     add:n=>{const t={id:uid(),name:n};S.tabs.push(t);if(!curTab){curTab=t.id;view='tab'}},
     rename:(id,n)=>{tab(id).name=n},
     del:async id=>{
@@ -2532,6 +2767,7 @@ function openMenu(){
       (miniOk()?'<button data-m="mini">'+(pip?'Вернуть из мини-окна':'Мини-окно поверх всех окон')+'<span class="n">Ctrl+M</span></button>':'')+
       (lkRec()?'<button data-m="lockNow">🔒 Заблокировать сейчас</button>':'')+
       '<button data-m="trash">Корзина<span class="n">'+cnt('trash')+'</span></button>'+
+      (hshown?'<button data-m="hhide">👁 Скрыть снова<span class="n">Ctrl+Shift+H</span></button>':'<button data-m="hshow">👁 Показать скрытые<span class="n">Ctrl+Shift+H</span></button>'+(hidCfg().lv2&&hshown<2?'<button data-m="hshow2">🔑 Показать скрытое под паролем…</button>':''))+
       '<button data-m="export" class="mhl">Экспорт в файл (резервная копия)</button>'+
       '<button data-m="import">Импорт из файла</button>'+
       '<button data-more>'+(more?'Свернуть ▴':'Ещё ▾')+'</button>'+
@@ -2551,6 +2787,9 @@ function openMenu(){
     else if(m==='dups')openDups();
     else if(m==='mini')openMini();
     else if(m==='help')openHelp();
+    else if(m==='hshow')hidShow(1);
+    else if(m==='hshow2')hidShow(2);
+    else if(m==='hhide')hidHide();
     else if(m==='lock')openLock();
     else if(m==='lockNow')lkLockNow();
     else if(m==='update')checkUpdate();
@@ -2571,6 +2810,7 @@ function openSettings(){
    '<div class="vh">Резервная копия перед заменой данных</div><p class="hint">'+(b?'Сохранена '+fmt(b.at)+' ('+b.data.entries.length+' '+pl(b.data.entries.length,['запись','записи','записей'])+').':'Копии пока нет. Она создаётся автоматически перед операцией «Заменить все данные».')+'</p>'+
    (b?'<button class="btn" data-a="restore">Восстановить из резервной копии</button>':'')+
    '<p class="ver">Моя техническая база, версия '+APP_VERSION+'</p><p class="hint" style="margin-top:16px">Данные хранятся в браузере этого устройства. Их может стереть очистка данных сайтов или переустановка браузера, а внутренняя копия исчезнет вместе с ними. Периодически делайте экспорт в файл и держите файл вне браузера.</p>';
+  el.append(hidSettingsNode());
   el.append(syncSettingsNode());
   const sh=sheet({title:'Синхронизация, копии и данные',body:el});
   $('#stRem',el).onchange=e=>{S.settings.remind=e.target.checked;if(e.target.checked)S.settings.snoozeUntil=0;save();renderBanner()};
@@ -2578,10 +2818,11 @@ function openSettings(){
 }
 
 /* ===== Экспорт / импорт / резервная копия ===== */
-function doExport(){
+async function doExport(){
+  await hidFlush();
   const now=new Date(),p=n=>String(n).padStart(2,'0');
   const stamp=now.getFullYear()+'-'+p(now.getMonth()+1)+'-'+p(now.getDate())+'_'+p(now.getHours())+'-'+p(now.getMinutes());
-  const d={app:'tech-base',format:1,appVersion:APP_VERSION,exportedAt:now.toISOString(),tabs:S.tabs,groups:S.groups,entries:S.entries};
+  const d=Object.assign({app:'tech-base',format:1,appVersion:APP_VERSION,exportedAt:now.toISOString()},coreData());
   const blob=new Blob([JSON.stringify(d,null,1)],{type:'application/json'});
   const a=DOC.createElement('a');a.href=URL.createObjectURL(blob);a.download='моя-техническая-база_'+stamp+'.json';
   DOC.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
@@ -2639,7 +2880,7 @@ async function doTextExport(){
   toast('Текстовый файл сформирован ('+n+' '+pl(n,['запись','записи','записей'])+'). Он в папке «Загрузки».');
 }
 function makeBackup(){
-  try{const p=JSON.stringify({at:Date.now(),data:S});localStorage.setItem(BKEY,p);return localStorage.getItem(BKEY)===p}catch(e){return false}
+  try{const v=hidVis();const p=JSON.stringify({at:Date.now(),data:Object.assign({},S,{tabs:v.tabs,groups:v.groups,entries:v.entries},hidPack())});localStorage.setItem(BKEY,p);return localStorage.getItem(BKEY)===p}catch(e){return false}
 }
 function doImport(){
   const inp=DOC.createElement('input');inp.type='file';inp.accept='.json,application/json';
@@ -2658,6 +2899,7 @@ function doImport(){
   inp.click();
 }
 function importMerge(d){
+  if((d.hidp&&hCount(d.hidp))||d.hidv)info('Скрытое не перенесено','В файле есть скрытые данные. При добавлении к текущим они не переносятся; чтобы получить их, используйте «Заменить все данные».');
   const imp=normalize(d,S.settings);const c={t:0,g:0,e:0,x:0,s:0};
   const snap=JSON.stringify(S);
   act(()=>{
@@ -2688,15 +2930,15 @@ function importMerge(d){
   });
   const parts=[];
   if(c.e)parts.push('новых записей: '+c.e);if(c.x)parts.push('конфликтов (обе версии сохранены): '+c.x);if(c.s)parts.push('совпало: '+c.s);if(c.t)parts.push('вкладок: '+c.t);if(c.g)parts.push('групп: '+c.g);
-  toast('Объединено. '+(parts.join(', ')||'Новых данных нет.'),()=>{const st=S.settings;S=JSON.parse(snap);S.settings=st;save();render()});
+  toast('Объединено. '+(parts.join(', ')||'Новых данных нет.'),()=>{const st=S.settings;S=JSON.parse(snap);S.settings=st;hidSanitize();save();render()});
   if(c.x)info('Есть конфликты','Конфликтов: '+c.x+'. У этих записей совпал внутренний идентификатор, но содержимое отличается. Сохранены обе версии; версия из файла помечена «(импорт)».');
 }
 async function importReplace(d){
   if(!makeBackup())return info('Замена не выполнена','Резервную копию текущей базы создать не удалось, поэтому данные не тронуты. Сделайте экспорт в файл и повторите.');
   const n=S.entries.length,m=d.entries.length;
   if(!await ask('Заменить все данные?','Текущая база ('+n+' '+pl(n,['запись','записи','записей'])+') будет заменена данными из файла ('+m+' '+pl(m,['запись','записи','записей'])+'). Резервная копия текущей базы создана, её можно восстановить в «Настройках».','Заменить данные',true))return;
-  const old=S;S=normalize(d,Object.assign({},old.settings,{lastImport:Date.now()}));resetKnown();
-  if(!save()){S=old;render();return info('Замена не выполнена','Не удалось записать данные в браузер. Текущая база сохранена без изменений.')}
+  const old=S,hs=hidSnap();S=normalize(d,Object.assign({},old.settings,{lastImport:Date.now()}));hidRestore(d);resetKnown();
+  if(!save()){S=old;hidUndoRestore(hs);render();return info('Замена не выполнена','Не удалось записать данные в браузер. Текущая база сохранена без изменений.')}
   curTab=S.tabs[0]?S.tabs[0].id:null;view='tab';q='';$('#q').value='';render();WIN.scrollTo(0,0);
   toast('Данные заменены',()=>restoreBackup(true));
 }
@@ -2706,8 +2948,8 @@ async function restoreBackup(silent){
   if(!silent&&!await ask('Восстановить из резервной копии?','Текущая база будет заменена копией от '+fmt(b.at)+'. Текущие данные при этом сами станут резервной копией, поэтому действие можно повторить в обратную сторону.','Восстановить',true))return;
   const cur=S;
   if(!makeBackup())return info('Восстановление не выполнено','Не удалось сохранить текущую базу как резервную копию. Данные не тронуты.');
-  S=normalize(b.data,cur.settings);resetKnown();
-  if(!save()){S=cur;return info('Восстановление не выполнено','Не удалось записать данные в браузер.')}
+  const hs=hidSnap();S=normalize(b.data,cur.settings);hidRestore(b.data);resetKnown();
+  if(!save()){S=cur;hidUndoRestore(hs);return info('Восстановление не выполнено','Не удалось записать данные в браузер.')}
   curTab=S.tabs.some(t=>t.id===curTab)?curTab:(S.tabs[0]?S.tabs[0].id:null);view='tab';render();
   toast('База восстановлена из резервной копии');
 }
@@ -2998,7 +3240,7 @@ const AUTO_EVERY=[['hour','Не чаще раза в час при запуск�
 function autoCfg(){const st=S.settings;if(!st.auto||typeof st.auto!=='object')st.auto={};const c=st.auto;if(!AUTO_EVERY.some(x=>x[0]===c.every))c.every='day';if(![3,5,10,20].includes(c.keep))c.keep=5;if(typeof c.last!=='number')c.last=0;return c}
 function readAuto(){try{const a=JSON.parse(localStorage.getItem(AKEY));return Array.isArray(a)?a.filter(x=>x&&typeof x.at==='number'&&x.data&&!validate(x.data,false)):[]}catch(e){return[]}}
 function writeAuto(a){a=a.slice();while(a.length){try{localStorage.setItem(AKEY,JSON.stringify(a));return true}catch(e){a.pop()}}try{localStorage.removeItem(AKEY)}catch(e){}return false}
-const coreData=()=>({app:'tech-base',format:1,tabs:S.tabs,groups:S.groups,entries:S.entries});
+const coreData=()=>{const v=hidVis();return Object.assign({app:'tech-base',format:1,tabs:v.tabs,groups:v.groups,entries:v.entries},hidPack())};
 let fsNeedPerm=false;
 function autoBackup(force){
   const c=autoCfg();
@@ -3019,8 +3261,8 @@ async function restoreAuto(i){
   if(!await ask('Восстановить копию от '+fmt(a.at)+'?','Текущая база будет заменена. Перед этим она сохранится в «резервную копию перед заменой», поэтому действие можно повернуть назад из «Настроек».','Восстановить',true))return;
   const cur=S;
   if(!makeBackup())return info('Восстановление не выполнено','Не удалось сохранить текущую базу. Данные не тронуты.');
-  S=normalize(a.data,cur.settings);resetKnown();
-  if(!save()){S=cur;return info('Восстановление не выполнено','Не удалось записать данные в браузер.')}
+  const hs=hidSnap();S=normalize(a.data,cur.settings);hidRestore(a.data);resetKnown();
+  if(!save()){S=cur;hidUndoRestore(hs);return info('Восстановление не выполнено','Не удалось записать данные в браузер.')}
   curTab=S.tabs.some(t=>t.id===curTab)?curTab:(S.tabs[0]?S.tabs[0].id:null);view='tab';selMode=false;sel.clear();render();
   toast('База восстановлена из автоматической копии');
 }
@@ -3205,6 +3447,7 @@ function lkTick(){
   else if(inp.disabled){inp.disabled=false;go.disabled=false;lkMsg('Введите '+lkWord(r.kind))}
 }
 function lkShow(){
+  try{hidHide()}catch(e){}
   const r=lkRec();
   if(!r){lkUnlock();return}
   DOC.documentElement.classList.add('applock');
@@ -3418,17 +3661,17 @@ function syncErrText(e){
 const devName=()=>/Android/i.test(navigator.userAgent)?'Android':/Windows/i.test(navigator.userAgent)?'Windows':'устройство';
 function b64Utf8(str){const b=new TextEncoder().encode(str);let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(s)}
 /* отпечатки содержимого: любое изменение записи, группы или вкладки даёт новый отпечаток и время изменения */
-const SYF={e:['id','tabId','groupId','title','hotkey','command','desc','steps','note','keylist','cmdlist','fav','favG','status','bundle','meta','created','updated','attachments','tags','ord'],g:['id','tabId','parentId','name','status','bundle','meta'],t:['id','name','arch']};
+const SYF={e:['id','tabId','groupId','title','hotkey','command','desc','steps','note','keylist','cmdlist','fav','favG','status','bundle','meta','created','updated','attachments','tags','ord','hid'],g:['id','tabId','parentId','name','status','bundle','meta','hid'],t:['id','name','arch','hid']};
 const SYO={e:['o','favO'],g:['o'],t:['o']};
 function stab(v){if(Array.isArray(v))return '['+v.map(stab).join(',')+']';if(v&&typeof v==='object')return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stab(v[k])).join(',')+'}';return JSON.stringify(v===undefined?null:v)}
 function h53(str){let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<str.length;i++){const c=str.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return (4294967296*(2097151&h2)+(h1>>>0)).toString(36)}
 const SYC=['updated','created'];
-function sigC(k,x){return h53(stab(SYF[k].filter(f=>!SYC.includes(f)&&!(f==='tags'&&(!x.tags||!x.tags.length))&&!(f==='ord'&&(!x.ord||!x.ord.length))).map(f=>x[f])))}
-function sigOf(k,x,noOrd){return h53(stab(SYF[k].concat(noOrd?[]:SYO[k]).filter(f=>!(f==='tags'&&(!x.tags||!x.tags.length))&&!(f==='ord'&&(!x.ord||!x.ord.length))).map(f=>x[f])))}
+function sigC(k,x){return h53(stab(SYF[k].filter(f=>!SYC.includes(f)&&!(f==='tags'&&(!x.tags||!x.tags.length))&&!(f==='ord'&&(!x.ord||!x.ord.length))&&!(f==='hid'&&!x.hid)).map(f=>x[f])))}
+function sigOf(k,x,noOrd){return h53(stab(SYF[k].concat(noOrd?[]:SYO[k]).filter(f=>!(f==='tags'&&(!x.tags||!x.tags.length))&&!(f==='ord'&&(!x.ord||!x.ord.length))&&!(f==='hid'&&!x.hid)).map(f=>x[f])))}
 function syncChanges(){
   /* что изменилось после последней синхронизации: [есть ли изменения, самое раннее время изменения] */
   const sy=syncSt(),k=sy.known;let n=0,first=0,dirty=false;
-  [['t',S.tabs],['g',S.groups],['e',S.entries]].forEach(([kk,a])=>a.forEach(x=>{
+  (()=>{const hs=hidSyncSet();return [['t',hs.tabs],['g',hs.groups],['e',hs.entries]]})().forEach(([kk,a])=>a.forEach(x=>{
     n++;if(k[x.id]!==x.sh){dirty=true;if(x.m&&(!first||x.m<first))first=x.m}
   }));
   if(!dirty&&Object.keys(k).length!==n)dirty=true;   /* что-то удалено окончательно */
@@ -3464,7 +3707,7 @@ function stampAll(){
 }
 const KS3=[['tabs','t'],['groups','g'],['entries','e']];
 const LOCALONLY={t:['archOpen'],g:['collapsed'],e:['opens','opened']};
-const SYLBL={ord:'порядок блоков',title:'название',hotkey:'горячая клавиша',command:'команда',desc:'описание',steps:'инструкция',note:'примечание',keylist:'список клавиш',cmdlist:'список команд',tags:'теги',tabId:'вкладка',groupId:'группа',fav:'закреп в группе',favG:'избранное',status:'статус',name:'название',parentId:'вложенность',arch:'архив вкладки',bundle:'набор',attachments:'вложения'};
+const SYLBL={hid:'скрытие',ord:'порядок блоков',title:'название',hotkey:'горячая клавиша',command:'команда',desc:'описание',steps:'инструкция',note:'примечание',keylist:'список клавиш',cmdlist:'список команд',tags:'теги',tabId:'вкладка',groupId:'группа',fav:'закреп в группе',favG:'избранное',status:'статус',name:'название',parentId:'вложенность',arch:'архив вкладки',bundle:'набор',attachments:'вложения'};
 function syDiff(a,b,k){const r=[];SYF[k].forEach(f=>{const l=SYLBL[f];const ea=f==='ord'&&!(a.ord&&a.ord.length),eb=f==='ord'&&!(b.ord&&b.ord.length);if(l&&!(ea&&eb)&&stab(a[f])!==stab(b[f]))r.push(l)});return r}
 function syncMerge(L,R,B,PR,now,BC){
   const st={up:0,down:0,del:0,conf:0,grp:0,items:[]},purged=Object.assign({},PR),F={tabs:[],groups:[],entries:[]};
@@ -3566,10 +3809,10 @@ async function syncOnce(cfg){
     const n=normalize(d,{});Rd={tabs:n.tabs,groups:n.groups,entries:n.entries};
     if(d.purged&&typeof d.purged==='object')for(const k in d.purged)if(typeof d.purged[k]==='number')PR[k]=d.purged[k];
   }
-  KS3.forEach(([key,k])=>Rd[key].forEach(x=>{x.sh=sigOf(k,x)}));
+  KS3.forEach(([key,k])=>Rd[key].forEach(x=>{if(x.hid===2)x.hid=1;x.sh=sigOf(k,x)}));
   const before=stab(syncCore(Rd,PR));
   const now=Date.now(),sy=syncSt();
-  const L=JSON.parse(JSON.stringify({tabs:S.tabs,groups:S.groups,entries:S.entries}));
+  const L=JSON.parse(JSON.stringify(hidSyncSet()));
   /* устройство только что установлено: свои вкладки по умолчанию не дублируем, берём из репозитория */
   if(!Object.keys(sy.known).length&&!L.entries.length&&!L.groups.length&&Rd.tabs.length&&L.tabs.length===DEF_TABS.length&&L.tabs.every(t=>DEF_TABS.includes(t.name)))L.tabs=[];
   const M=syncMerge(L,Rd,sy.known,PR,now,sy.knownC);
@@ -3592,7 +3835,7 @@ async function syncOnce(cfg){
   M.F.groups.forEach(g=>{const o=lg.get(g.id);g.collapsed=o?!!o.collapsed:false});
   M.F.tabs.forEach(t=>{const o=lt.get(t.id);t.archOpen=o?!!o.archOpen:false});
   {const le=new Map(S.entries.map(e=>[e.id,e]));M.F.entries.forEach(e=>{const o=le.get(e.id);e.opens=o?(o.opens||0):0;e.opened=o?(o.opened||0):0})}
-  S.tabs=M.F.tabs;S.groups=M.F.groups;S.entries=M.F.entries;
+  hidApplySync(M.F);
   const known={};KS3.forEach(([key,k])=>M.F[key].forEach(x=>{known[x.id]=x.sh}));
   const knownC={};KS3.forEach(([key,k])=>M.F[key].forEach(x=>{knownC[x.id]=sigC(k,x)}));
   Object.assign(syncSt(),{known,knownC,lastSync:now,dirtySince:0});
@@ -3905,6 +4148,15 @@ if(storageFailed)renderBanner();
 <li>Кнопка «Свернуть в полоску» оставляет только шапку (мини-окно не закрывается); повторное нажатие возвращает прежний размер.</li>
 <li>В мини-окне нет кнопки порядка и перетаскивания. Если окно не открылось, программа покажет ответ браузера и возможные причины.</li>
 </ul>
+
+<h4>Скрытое</h4>
+<p>Вкладку, группу, подгруппу или запись можно скрыть: в их меню пункт «Скрыть…» (у вкладок — кнопка 👁 в «Вкладки»). Два уровня:</p>
+<ul>
+<li><b>Без пароля</b> — пропадает из списков, поиска и мини-окна. Возвращается через меню → «Показать скрытые» (или Ctrl+Shift+H, или долгое нажатие на название вверху).</li>
+<li><b>Под пароль</b> — то же, но хранится зашифрованным (AES-GCM-256, ключ из пароля, 150000 итераций). Показать можно только по паролю («Показать скрытое под паролем…»). После 5 неверных попыток вход закрывается на 30 секунд. <b>Пароль восстановить нельзя.</b> Если забыли — «Ещё» → «Синхронизация, копии и данные» → «Скрытое» → «Удалить хранилище под паролем» (скрытое пропадёт).</li>
+</ul>
+<p>Скрытый узел скрывает всё внутри: скрытая вкладка — все её группы и записи. Показанное отмечено 👁 и рамкой, вверху плашка «Показано скрытое». «Скрыть снова» прячет всё обратно; это происходит и само при сворачивании, блокировке и бездействии (настраивается). Чтобы снять скрытие насовсем, покажите узел и выберите «Убрать скрытие». Вкладку «Входящие» скрыть нельзя.</p>
+<p>Экспорт и копии содержат скрытое: без пароля — открытым текстом с пометкой, под паролем — только шифртекстом. «Добавить к текущим» скрытое из файла не переносит, «Заменить все данные» восстанавливает хранилище. Синхронизация: скрытое без пароля уходит в облако с пометкой; скрытое под паролем в облако не уходит, поэтому скрытие под пароль убирает запись из облака и с других устройств.</p>
 
 <h4>Обновление программы</h4>
 <p>Новая версия ждёт вашего решения: внизу появится «Доступна новая версия — Обновить». Вручную — «Ещё» → «Проверить обновление». Данные при обновлении не затрагиваются. Номер версии указан внизу меню.</p>
