@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Тех. база">
 <title>Моя техническая база</title>
-<!-- Моя техническая база, версия 1.89 -->
+<!-- Моя техническая база, версия 1.91 -->
 <script>
 /* защита входа: экран блокировки включается до отрисовки программы */
 try{if(localStorage.getItem('techbase_lock')){var _k=+sessionStorage.getItem('techbase_keep')||0;sessionStorage.removeItem('techbase_keep');if(!(_k&&Date.now()-_k<10000))document.documentElement.classList.add('applock')}}catch(e){}
@@ -499,7 +499,7 @@ body.m-compact .card{padding-top:6px;padding-bottom:6px}
 <script>
 'use strict';
 /* ===== Константы и состояние ===== */
-const APP_VERSION='1.89';
+const APP_VERSION='1.91';
 const KEY='techbase_v1', BKEY='techbase_v1_backup', AKEY='techbase_v1_auto';
 const DEF_TABS=['Windows','SolidWorks','Excel','AutoCAD','Inventor','Chrome','Компьютер / ноутбук','Оргтехника'];
 const FIELDS=[['title','Название'],['hotkey','Горячая клавиша'],['command','Команда'],['desc','Описание'],['steps','Инструкция'],['note','Примечание']];
@@ -631,7 +631,8 @@ const HKEY1=KEY+':hidp',HKEY2=KEY+':hidv';
 const hEmpty=()=>({tabs:[],groups:[],entries:[]});
 const hCount=a=>a.tabs.length+a.groups.length+a.entries.length;
 let H1=hEmpty(),H2=hEmpty(),H2blob=null,hkey=null,hsalt=null,hshown=0,hFails=0,hBlock=0,h2last='',h2chain=Promise.resolve(),hidAct=Date.now();
-function hidCfg(){const st=S.settings;if(!st.hid||typeof st.hid!=='object')st.hid={};const c=st.hid;if(typeof c.auto!=='boolean')c.auto=true;if(!(c.min>0))c.min=5;if(typeof c.lv1!=='boolean')c.lv1=true;if(typeof c.lv2!=='boolean')c.lv2=true;return c}
+function hidCfg(){const st=S.settings;if(!st.hid||typeof st.hid!=='object')st.hid={};const c=st.hid;if(typeof c.auto!=='boolean')c.auto=true;if(!(c.min>0))c.min=5;if(typeof c.lv1!=='boolean')c.lv1=true;if(typeof c.lv2!=='boolean')c.lv2=true;if(typeof c.note!=='boolean')c.note=true;if(typeof c.bar!=='boolean')c.bar=true;if(typeof c.menu!=='boolean')c.menu=true;return c}
+const hToast=(m,f)=>{if(hidCfg().note)toast(m,f)};
 function hidEff(st){
   const tm=new Map(st.tabs.map(t=>[t.id,t])),gm=new Map(st.groups.map(g=>[g.id,g])),memo=new Map();
   const tl=id=>{const t=tm.get(id);return t?(t.hid||0):0};
@@ -731,9 +732,9 @@ function hidSanitize(){
 }
 async function hidShow(level){
   if(level===2){
-    if(!H2blob){toast('Скрытого под паролем пока нет');return false}
+    if(!H2blob){hToast('Скрытого под паролем пока нет');return false}
     if(!await hidKey2())return false;
-  }else if(!hCount(H1)&&!hshown){toast('Скрытого без пароля нет');return false}
+  }else if(!hCount(H1)&&!hshown){hToast('Скрытого без пароля нет');return false}
   for(const k of K3){S[k]=S[k].concat(H1[k]);H1[k]=[]}
   if(level===2)for(const k of K3){S[k]=S[k].concat(H2[k]);H2[k]=[]}
   S.tabs.sort((a,b)=>((a.o===undefined?1e12:a.o)-(b.o===undefined?1e12:b.o)));
@@ -742,11 +743,11 @@ async function hidShow(level){
 }
 async function hidShowAll(){
   const has2=hidHas2();
-  if(!hCount(H1)&&!has2&&!hshown){toast('Скрытого пока нет');return}
+  if(!hCount(H1)&&!has2&&!hshown){hToast('Скрытого пока нет');return}
   if(hshown<1&&hCount(H1))await hidShow(1);
   if(has2&&hshown<2){
     if(await hidKey2('Только без пароля'))await hidShow(2);
-    else if(hshown<1)toast('Скрытого без пароля нет');
+    else if(hshown<1)hToast('Скрытого без пароля нет');
   }
 }
 async function hidHide(){
@@ -764,7 +765,7 @@ async function hidSetFlag(kind,id,level){
   hidCut();save();
   if(hshown<2&&hkey)await hidRelock();
   render();
-  toast(level?'Скрыто'+(level===2?' под пароль':'')+(hshown>=level?' (сейчас показано, исчезнет при «Скрыть снова»)':'. Вернуть: меню → Ещё → «Показать скрытые»'):'Скрытие снято');
+  hToast(level?'Скрыто'+(level===2?' под пароль':'')+(hshown>=level?' (сейчас показано, исчезнет при «Скрыть снова»)':'. Вернуть: меню → Ещё → «Показать скрытые»'):'Скрытие снято');
 }
 async function hidDialog(kind,id){
   const n=kind==='t'?tab(id):kind==='g'?grp(id):get(id);if(!n)return;
@@ -808,10 +809,16 @@ function hidSettingsNode(){
   el.innerHTML='<p class="hint">Скрыть вкладку, группу, подгруппу или запись можно в их меню («Скрыть…»). Скрытое пропадает из списков и поиска, возвращается через главное меню → «Показать скрытые».</p>'+
    '<div class="lsub">Когда прятать показанное снова</div><div class="segs"><button class="seg'+(c.auto?' on':'')+'" data-h="auto1">Автоматически</button><button class="seg'+(!c.auto?' on':'')+'" data-h="auto0">Только вручную</button></div><p class="hint">Автоматически: при сворачивании, блокировке и бездействии. Вручную: только кнопкой «Скрыть снова» (Ctrl+Shift+H).</p>'+
    '<div class="fld"'+(c.auto?'':' hidden')+'><label>Бездействие до автоскрытия, минут</label><select id="hMin">'+[1,2,5,10,30].map(m=>'<option value="'+m+'"'+(c.min===m?' selected':'')+'>'+m+'</option>').join('')+'</select></div>'+
+   '<div class="chk"><input type="checkbox" id="hNote"'+(c.note?' checked':'')+'><label for="hNote">Показывать уведомления о скрытом</label></div>'+
+   '<div class="chk"><input type="checkbox" id="hBar"'+(c.bar?' checked':'')+'><label for="hBar">Показывать плашку «Показано скрытое»</label></div>'+
+   '<div class="chk"><input type="checkbox" id="hMenu"'+(c.menu?' checked':'')+'><label for="hMenu">Показывать пункт «Показать скрытые» в меню</label></div><p class="hint">Если выключено, открывать скрытое можно по Ctrl+Shift+H или долгим нажатием на название приложения.</p>'+
    '<div class="chk"><input type="checkbox" id="hLv1"'+(c.lv1?' checked':'')+'><label for="hLv1">Разрешить скрытие без пароля</label></div>'+
    '<div class="chk"><input type="checkbox" id="hLv2"'+(c.lv2?' checked':'')+'><label for="hLv2">Разрешить скрытие под пароль</label></div>'+
    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn" data-h="pw">Сменить пароль скрытого</button><button class="btn dng" data-h="wipe">Удалить хранилище под паролем</button></div>';
   $('#hMin',el).onchange=e=>{c.min=+e.target.value;save()};
+  $('#hNote',el).onchange=e=>{c.note=e.target.checked;save()};
+  $('#hMenu',el).onchange=e=>{c.menu=e.target.checked;save()};
+  $('#hBar',el).onchange=e=>{c.bar=e.target.checked;save();renderBanner()};
   $('#hLv1',el).onchange=e=>{c.lv1=e.target.checked;save()};
   $('#hLv2',el).onchange=e=>{c.lv2=e.target.checked;save()};
   el.addEventListener('click',async e=>{
@@ -833,7 +840,7 @@ function hidSettingsNode(){
       for(const k of K3)S[k]=S[k].filter(x=>!mv.has(x));
       H2=hEmpty();H2blob=null;hkey=null;hsalt=null;h2last='';hshown=Math.min(hshown,1);
       try{localStorage.removeItem(HKEY2)}catch(x){}
-      hidFix();save();render();toast('Хранилище под паролем удалено');
+      hidFix();save();render();hToast('Хранилище под паролем удалено');
     }
   });
   return el;
@@ -1142,7 +1149,7 @@ function renderBanner(){
   if(st.remind&&S.entries.length&&Date.now()>(st.snoozeUntil||0)&&Date.now()-base>14*DAY){
     h+='<div class="bn"><span>'+(st.lastExport?'Последний экспорт был более 14 дней назад. ':'Экспорт ещё не делался. ')+'Рекомендуется сохранить резервную копию.</span><button class="btn sm pri" data-b="export">Экспортировать сейчас</button><button class="btn sm" data-b="snooze">Напомнить позже</button></div>';
   }
-  if(hshown)h='<div class="bn hid"><span>👁 Показано скрытое'+(hshown===2?' (в том числе под паролем)':'')+'</span><button data-b="hidhide">Скрыть снова</button></div>'+h;
+  if(hshown&&hidCfg().bar)h='<div class="bn hid"><span>👁 Показано скрытое'+(hshown===2?' (в том числе под паролем)':'')+'</span><button data-b="hidhide">Скрыть снова</button></div>'+h;
   b.innerHTML=h;
 }
 function head(title,extra){return '<div class="tb"><h2>'+esc(title)+'</h2>'+(extra||'')+'</div>'}
@@ -2787,7 +2794,7 @@ function openMenu(){
       '<button data-m="export" class="mhl">Экспорт в файл (резервная копия)</button>'+
       '<button data-m="import">Импорт из файла</button>'+
       '<button data-more>'+(more?'Свернуть ▴':'Ещё ▾')+'</button>'+
-      (more?'<button data-m="sync">⟳ Синхронизировать</button>'+((!hshown||(hshown<2&&hidHas2()))?'<button data-m="hshow">👁 Показать скрытые<span class="n">Ctrl+Shift+H</span></button>':'')+(hshown?'<button data-m="hhide">👁 Скрыть снова'+(hshown<2&&hidHas2()?'':'<span class="n">Ctrl+Shift+H</span>')+'</button>':'')+'<button data-m="lock">🔒 Защита входа'+(lkRec()?'<span class="n">включена</span>':'')+'</button><button data-m="update">Проверить обновление</button><button data-m="settings">Синхронизация, копии и данные</button><button data-m="text">Экспорт в текстовый файл</button>':'')+
+      (more?'<button data-m="sync">⟳ Синхронизировать</button>'+(hidCfg().menu&&(!hshown||(hshown<2&&hidHas2()))?'<button data-m="hshow">👁 Показать скрытые<span class="n">Ctrl+Shift+H</span></button>':'')+(hidCfg().menu&&hshown?'<button data-m="hhide">👁 Скрыть снова'+(hshown<2&&hidHas2()?'':'<span class="n">Ctrl+Shift+H</span>')+'</button>':'')+'<button data-m="lock">🔒 Защита входа'+(lkRec()?'<span class="n">включена</span>':'')+'</button><button data-m="update">Проверить обновление</button><button data-m="settings">Синхронизация, копии и данные</button><button data-m="text">Экспорт в текстовый файл</button>':'')+
       '<div class="ver">Записей: '+S.entries.filter(e=>e.status==='active').length+(S.entries.some(e=>e.status==='archive')?' (ещё '+S.entries.filter(e=>e.status==='archive').length+' в архиве)':'')+'<br>Версия программы: '+APP_VERSION+'<br>Последний экспорт: '+(S.settings.lastExport?fmt(S.settings.lastExport):'—')+'<br>Последний импорт: '+(S.settings.lastImport?fmt(S.settings.lastImport):'—')+'<br>Синхронизация: '+(!syncCfg()?'не настроена':syncSt().lastSync?fmt(syncSt().lastSync):'ещё не было')+'</div>';
   };
   draw();
@@ -4170,7 +4177,7 @@ if(storageFailed)renderBanner();
 <li><b>Без пароля</b> — пропадает из списков, поиска и мини-окна. Возвращается через главное меню → «Ещё» → «Показать скрытые» (или Ctrl+Shift+H, или долгое нажатие на название вверху).</li>
 <li><b>Под пароль</b> — то же, но хранится зашифрованным (AES-GCM-256, ключ из пароля, 150000 итераций). Показать можно только по паролю. После 5 неверных попыток вход закрывается на 30 секунд. <b>Пароль восстановить нельзя.</b> Если забыли — «Оформление и размеры» → «Скрытое» → «Удалить хранилище под паролем» (скрытое пропадёт).</li>
 </ul>
-<p>Пункт «Показать скрытые» (в «Ещё») один на оба уровня. Сначала открывается скрытое без пароля, затем спрашивается пароль: с верным паролем видно оба уровня, кнопка «Только без пароля» оставляет скрытое под паролем спрятанным. Если скрытого под паролем нет, пароль не спрашивается. Настройки — «Оформление и размеры» → «Скрытое»: прятать снова автоматически или только вручную, разрешённые уровни, смена пароля, удаление хранилища.</p>
+<p>Пункт «Показать скрытые» (в «Ещё») один на оба уровня. Сначала открывается скрытое без пароля, затем спрашивается пароль: с верным паролем видно оба уровня, кнопка «Только без пароля» оставляет скрытое под паролем спрятанным. Если скрытого под паролем нет, пароль не спрашивается. Настройки — «Оформление и размеры» → «Скрытое»: показывать ли уведомления о скрытом, плашку «Показано скрытое» и пункт «Показать скрытые» в меню (без пункта скрытое открывается по Ctrl+Shift+H или долгим нажатием на название приложения), прятать снова автоматически или только вручную, показывать ли уведомления о скрытом и плашку «Показано скрытое», разрешённые уровни, смена пароля, удаление хранилища.</p>
 <p>Скрытый узел скрывает всё внутри: скрытая вкладка — все её группы и записи. Показанное отмечено 👁 и рамкой, вверху плашка «Показано скрытое». «Скрыть снова» прячет всё обратно; в режиме «Автоматически» это происходит и само при сворачивании, блокировке и бездействии. Чтобы снять скрытие насовсем, покажите узел и выберите «Убрать скрытие». Вкладку «Входящие» скрыть нельзя.</p>
 <p>Экспорт и копии содержат скрытое: без пароля — открытым текстом с пометкой, под паролем — только шифртекстом. «Добавить к текущим» скрытое из файла не переносит, «Заменить все данные» восстанавливает хранилище. Синхронизация: скрытое без пароля уходит в облако с пометкой; скрытое под паролем в облако не уходит, поэтому скрытие под пароль убирает запись из облака и с других устройств.</p>
 
