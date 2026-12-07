@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Тех. база">
 <title>Моя техническая база</title>
-<!-- Моя техническая база, версия 1.93 -->
+<!-- Моя техническая база, версия 1.94 -->
 <script>
 /* защита входа: экран блокировки включается до отрисовки программы */
 try{if(localStorage.getItem('techbase_lock')){var _k=+sessionStorage.getItem('techbase_keep')||0;sessionStorage.removeItem('techbase_keep');if(!(_k&&Date.now()-_k<10000))document.documentElement.classList.add('applock')}}catch(e){}
@@ -499,7 +499,7 @@ body.m-compact .card{padding-top:6px;padding-bottom:6px}
 <script>
 'use strict';
 /* ===== Константы и состояние ===== */
-const APP_VERSION='1.93';
+const APP_VERSION='1.94';
 const KEY='techbase_v1', BKEY='techbase_v1_backup', AKEY='techbase_v1_auto';
 const DEF_TABS=['Windows','SolidWorks','Excel','AutoCAD','Inventor','Chrome','Компьютер / ноутбук','Оргтехника'];
 const FIELDS=[['title','Название'],['hotkey','Горячая клавиша'],['command','Команда'],['desc','Описание'],['steps','Инструкция'],['note','Примечание']];
@@ -1754,7 +1754,7 @@ $('#btnKeys').onclick=()=>openKeySearch();
 $('#banner').addEventListener('click',e=>{
   const b=e.target.closest('[data-b]');if(!b)return;
   if(b.dataset.b==='hidhide'){hidHide();return}
-  if(b.dataset.b==='export')doExport();
+  if(b.dataset.b==='export')exportFile();
   else{S.settings.snoozeUntil=Date.now()+3*DAY;save();renderBanner()}
 });
 onWin('scroll',()=>{$('#top').style.display=(WIN.scrollY>400&&!stack.length)?'block':'none'},{passive:true});
@@ -2824,7 +2824,6 @@ function openMenu(){
       (lkRec()?'<button data-m="lockNow">🔒 Заблокировать сейчас</button>':'')+
       '<button data-m="trash">Корзина<span class="n">'+cnt('trash')+'</span></button>'+
       '<button data-m="export" class="mhl">Экспорт в файл (резервная копия)</button>'+
-      (CAN_SAVE()?'<button data-m="saveas">Сохранить копию как… (выбрать папку)</button>':CAN_SHARE()?'<button data-m="share">Отправить копию… (Диск, Файлы, Telegram)</button>':'')+
       '<button data-m="import">Импорт из файла</button>'+
       '<button data-more>'+(more?'Свернуть ▴':'Ещё ▾')+'</button>'+
       (more?'<button data-m="sync">⟳ Синхронизировать</button>'+(hidCfg().menu&&(!hshown||(hshown<2&&hidHas2()))?'<button data-m="hshow">👁 Показать скрытые<span class="n">Ctrl+Shift+H</span></button>':'')+(hidCfg().menu&&hshown?'<button data-m="hhide">👁 Скрыть снова'+(hshown<2&&hidHas2()?'':'<span class="n">Ctrl+Shift+H</span>')+'</button>':'')+'<button data-m="lock">🔒 Защита входа'+(lkRec()?'<span class="n">включена</span>':'')+'</button><button data-m="update">Проверить обновление</button><button data-m="settings">Синхронизация, копии и данные</button><button data-m="text">Экспорт в текстовый файл</button>':'')+
@@ -2844,15 +2843,13 @@ function openMenu(){
     else if(m==='mini')openMini();
     else if(m==='help')openHelp();
     else if(m==='hshow')hidShowAll();
-    else if(m==='saveas')exportSaveAs();
-    else if(m==='share')exportShare();
     else if(m==='hhide')hidHide();
     else if(m==='lock')openLock();
     else if(m==='lockNow')lkLockNow();
     else if(m==='update')checkUpdate();
     else if(m==='sync')syncNow();
     else if(['fav','archive','trash'].includes(m)){view=m;reorder=false;render();WIN.scrollTo(0,0)}
-    else if(m==='export')doExport();else if(m==='text')doTextExport();else if(m==='import')doImport();else openSettings();
+    else if(m==='export')exportFile();else if(m==='text')doTextExport();else if(m==='import')doImport();else openSettings();
   });
 }
 function readBackup(){
@@ -2874,12 +2871,12 @@ function openSettings(){
 }
 
 /* ===== Экспорт / импорт / резервная копия ===== */
+function expName(){const now=new Date(),p=n=>String(n).padStart(2,'0');return 'моя-техническая-база_'+now.getFullYear()+'-'+p(now.getMonth()+1)+'-'+p(now.getDate())+'_'+p(now.getHours())+'-'+p(now.getMinutes())+'.json'}
 async function expData(){
   await hidFlush();
-  const now=new Date(),p=n=>String(n).padStart(2,'0');
-  const stamp=now.getFullYear()+'-'+p(now.getMonth()+1)+'-'+p(now.getDate())+'_'+p(now.getHours())+'-'+p(now.getMinutes());
+  const now=new Date();
   const d=Object.assign({app:'tech-base',format:1,appVersion:APP_VERSION,exportedAt:now.toISOString()},coreData());
-  return {name:'моя-техническая-база_'+stamp+'.json',text:JSON.stringify(d,null,1)};
+  return {name:expName(),text:JSON.stringify(d,null,1)};
 }
 function expDone(msg){S.settings.lastExport=Date.now();save();render();toast(msg)}
 async function doExport(){
@@ -2891,10 +2888,11 @@ async function doExport(){
 }
 const CAN_SAVE=()=>typeof window.showSaveFilePicker==='function';
 const CAN_SHARE=()=>{try{return !!(navigator.share&&navigator.canShare&&navigator.canShare({files:[new File(['{}'],'a.json',{type:'application/json'})]}))}catch(e){return false}};
-/* компьютер: окно «Сохранить как…» (выбор папки и имени) */
+/* «Экспорт в файл»: окно «Сохранить как…» (выбор папки и имени), если браузер умеет; иначе «Поделиться»; иначе «Загрузки» */
+function exportFile(){return CAN_SAVE()?exportSaveAs():CAN_SHARE()?exportShare():doExport()}
 async function exportSaveAs(){
   let fh;
-  try{fh=await window.showSaveFilePicker({suggestedName:'моя-техническая-база.json',types:[{description:'Файл базы (JSON)',accept:{'application/json':['.json']}}]})}
+  try{fh=await window.showSaveFilePicker({suggestedName:expName(),types:[{description:'Файл базы (JSON)',accept:{'application/json':['.json']}}]})}
   catch(e){if(e&&e.name==='AbortError')return;toast('Окно сохранения недоступно, файл скачан в «Загрузки»');return doExport()}
   try{const x=await expData(),w=await fh.createWritable();await w.write(x.text);await w.close();expDone('Копия сохранена: '+fh.name)}
   catch(e){info('Не удалось сохранить','Браузер не дал записать файл: '+(e&&e.message||e)+'. Попробуйте «Экспорт в файл».')}
@@ -4208,7 +4206,7 @@ if(storageFailed)renderBanner();
 
 <h4>Резервные копии и перенос данных</h4>
 <ul>
-<li><b>Куда сохранить копию.</b> «Экспорт в файл» кладёт файл в «Загрузки». В Chrome на компьютере есть пункт «Сохранить копию как…» (выбор папки и имени). На телефоне есть «Отправить копию…»: откроется системное окно «Поделиться», где можно выбрать Диск, «Файлы», Telegram и т. п. Если пункта нет, браузер это не поддерживает; пользуйтесь «Экспортом в файл».</li>
+<li><b>Куда сохранить копию.</b> «Экспорт в файл» открывает окно «Сохранить как…» (на компьютере и на телефоне в Chrome): выберите папку или, например, Диск и имя файла. Если браузер такого окна не даёт, откроется системное «Поделиться», а если и его нет, файл скачается в «Загрузки». Если закрыть окно, ничего не сохранится.</li>
 <li><b>Экспорт в файл</b> — файл со всей базой (папка «Загрузки»), <b>Импорт из файла</b> — загрузка: «Добавить к текущим» или «Заменить все данные». Перед заменой программа сохраняет резервную копию, её можно восстановить в «Ещё» → «Синхронизация, копии и данные».</li>
 <li><b>Автоматические копии</b> — по расписанию (не чаще раза в час, раз в день, раз в неделю), хранится заданное число последних.</li>
 <li>Напоминание об экспорте можно включить или выключить там же.</li>
