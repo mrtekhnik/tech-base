@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Тех. база">
 <title>Моя техническая база</title>
-<!-- Моя техническая база, версия 1.91 -->
+<!-- Моя техническая база, версия 1.92 -->
 <script>
 /* защита входа: экран блокировки включается до отрисовки программы */
 try{if(localStorage.getItem('techbase_lock')){var _k=+sessionStorage.getItem('techbase_keep')||0;sessionStorage.removeItem('techbase_keep');if(!(_k&&Date.now()-_k<10000))document.documentElement.classList.add('applock')}}catch(e){}
@@ -499,7 +499,7 @@ body.m-compact .card{padding-top:6px;padding-bottom:6px}
 <script>
 'use strict';
 /* ===== Константы и состояние ===== */
-const APP_VERSION='1.91';
+const APP_VERSION='1.92';
 const KEY='techbase_v1', BKEY='techbase_v1_backup', AKEY='techbase_v1_auto';
 const DEF_TABS=['Windows','SolidWorks','Excel','AutoCAD','Inventor','Chrome','Компьютер / ноутбук','Оргтехника'];
 const FIELDS=[['title','Название'],['hotkey','Горячая клавиша'],['command','Команда'],['desc','Описание'],['steps','Инструкция'],['note','Примечание']];
@@ -872,7 +872,39 @@ function toast(msg,undo){
 }
 function hideToast(){$('#toast').style.display='none'}
 
-/* ===== Модальные окна ===== */
+/* ===== Системная «Назад» закрывает окна =====
+   Каждое открытое окно (лист или диалог) ставит запись в историю, но только в ответ на касание или клавишу.
+   «Назад» закрывает верхнее окно; кнопки закрытия сами возвращают историю на шаг назад. Записи-«пола» нет:
+   с главного экрана «Назад» уходит из приложения (в лаунчере - к плиткам) с первого нажатия. */
+let hDepth=0,hTouch=0,hQ=0,hSched=false,hBusy=0,hSpare=0;
+['pointerdown','touchstart','keydown','click'].forEach(t=>document.addEventListener(t,()=>{hTouch=Date.now()},true));
+const hOk=()=>DOC===document&&Date.now()-hTouch<2500;
+function hPush(api){if(!hOk())return;try{history.pushState({th:1,d:hDepth+1},'');hDepth++;api._h=true}catch(e){}}
+function hGo(n){
+  hQ+=n;
+  if(!hSched){hSched=true;queueMicrotask(()=>{const k=Math.min(hQ,hDepth);hQ=0;hSched=false;if(k>0)try{history.go(-k)}catch(e){}})}
+}
+function hRel(api){
+  if(!api._h)return;api._h=false;
+  if(hBusy){hSpare++;return}   /* пока «Назад» разбирает окно с вопросом, запись остаётся про запас */
+  hGo(1);
+}
+window.addEventListener('popstate',async e=>{
+  hDepth=e.state&&e.state.th?e.state.d:0;
+  if(!stack.length&&hDepth>0&&!hBusy){try{history.back()}catch(x){}return}   /* лишние записи от прошлого сеанса пропускаем */
+  const hs=()=>stack.filter(x=>x._h);
+  while(hs().length>hDepth){
+    const it=hs().pop();it._h=false;
+    hBusy++;try{await it.esc()}catch(x){}finally{hBusy--}
+    if(stack.includes(it)){
+      it._h=true;
+      if(hSpare>0)hSpare--;else try{history.pushState({th:1,d:++hDepth},'')}catch(x){it._h=false}
+      break;
+    }
+  }
+  if(!hBusy&&hSpare>0){const n=hSpare;hSpare=0;hGo(n)}
+});
+try{if(history.state&&history.state.th)history.replaceState(null,'')}catch(e){}
 function sheet({title,body,foot,guard,noHead,cls}){
   const ov=DOC.createElement('div');ov.className='ov';
   ov.innerHTML='<div class="sheet" role="dialog" aria-modal="true"><div class="sh-head"><h3></h3><button class="ibtn" data-x aria-label="Закрыть">✕</button></div><div class="sheet-body"></div><div class="sh-foot"></div></div>';
@@ -897,13 +929,13 @@ function sheet({title,body,foot,guard,noHead,cls}){
    setTimeout(q,50);setTimeout(q,400);
    up.onclick=()=>bd.scrollTo({top:0,behavior:'smooth'});dn.onclick=()=>bd.scrollTo({top:bd.scrollHeight,behavior:'smooth'});}
   const api={el:ov,body:bd,foot:ft,
-    close(){ov.remove();stack=stack.filter(x=>x!==api);lockSync()},
+    close(){ov.remove();stack=stack.filter(x=>x!==api);lockSync();hRel(api)},
     async tryClose(){if(guard&&!(await guard()))return;api.close()},
     setTitle(t){if($('h3',ov))$('h3',ov).textContent=t}};
   api.esc=()=>api.tryClose();
   ov.addEventListener('mousedown',e=>{if(e.target===ov)api.tryClose()});
   $('[data-x]',ov).onclick=()=>api.tryClose();
-  stack.push(api);$('#modalRoot').append(ov);lockSync();return api;
+  stack.push(api);hPush(api);$('#modalRoot').append(ov);lockSync();return api;
 }
 function lockSync(){DOC.documentElement.classList.toggle('lock',stack.length>0)}
 function dlg({title,text,html,node,buttons,noFocus,cls}){
@@ -915,10 +947,10 @@ function dlg({title,text,html,node,buttons,noFocus,cls}){
     if(html)b.insertAdjacentHTML('beforeend',html);
     if(node)b.append(node);
     const api={};
-    const fin=v=>{ov.remove();stack=stack.filter(x=>x!==api);lockSync();res({v,el:b})};
+    const fin=v=>{ov.remove();stack=stack.filter(x=>x!==api);lockSync();hRel(api);res({v,el:b})};
     api.esc=()=>fin(null);
     buttons.forEach(bt=>{const x=DOC.createElement('button');x.className='btn '+(bt.kind||'');x.textContent=bt.label;x.onclick=()=>fin(bt.value);$('.dbtns',ov).append(x)});
-    stack.push(api);$('#modalRoot').append(ov);lockSync();
+    stack.push(api);hPush(api);$('#modalRoot').append(ov);lockSync();
     const f=noFocus?null:($('input,select',ov)||$('.btn.pri,.btn.dng',ov));if(f)f.focus();
   });
 }
@@ -4180,6 +4212,9 @@ if(storageFailed)renderBanner();
 <p>Пункт «Показать скрытые» (в «Ещё») один на оба уровня. Сначала открывается скрытое без пароля, затем спрашивается пароль: с верным паролем видно оба уровня, кнопка «Только без пароля» оставляет скрытое под паролем спрятанным. Если скрытого под паролем нет, пароль не спрашивается. Настройки — «Оформление и размеры» → «Скрытое»: показывать ли уведомления о скрытом, плашку «Показано скрытое» и пункт «Показать скрытые» в меню (без пункта скрытое открывается по Ctrl+Shift+H или долгим нажатием на название приложения), прятать снова автоматически или только вручную, показывать ли уведомления о скрытом и плашку «Показано скрытое», разрешённые уровни, смена пароля, удаление хранилища.</p>
 <p>Скрытый узел скрывает всё внутри: скрытая вкладка — все её группы и записи. Показанное отмечено 👁 и рамкой, вверху плашка «Показано скрытое». «Скрыть снова» прячет всё обратно; в режиме «Автоматически» это происходит и само при сворачивании, блокировке и бездействии. Чтобы снять скрытие насовсем, покажите узел и выберите «Убрать скрытие». Вкладку «Входящие» скрыть нельзя.</p>
 <p>Экспорт и копии содержат скрытое: без пароля — открытым текстом с пометкой, под паролем — только шифртекстом. «Добавить к текущим» скрытое из файла не переносит, «Заменить все данные» восстанавливает хранилище. Синхронизация: скрытое без пароля уходит в облако с пометкой; скрытое под паролем в облако не уходит, поэтому скрытие под пароль убирает запись из облака и с других устройств.</p>
+
+<h4>Кнопка «Назад» на телефоне</h4>
+<p>Системная «Назад» закрывает верхнее открытое окно (форму, диалог, список), а не выходит из приложения. Если в окне есть несохранённые изменения, спросит, закрыть ли без сохранения. С главного экрана «Назад» уходит из приложения (в лаунчере — к плиткам). Окна, открытые само́й программой без вашего нажатия (например, итог синхронизации), эту кнопку не перехватывают.</p>
 
 <h4>Обновление программы</h4>
 <p>Новая версия ждёт вашего решения: внизу появится «Доступна новая версия — Обновить». Вручную — «Ещё» → «Проверить обновление». Данные при обновлении не затрагиваются. Номер версии указан внизу меню.</p>
