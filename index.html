@@ -275,6 +275,8 @@ body.nofab:not(.selon) #top{bottom:16px}
 .ver{margin-top:14px;font-size:.8rem;color:var(--mut)}
 .ver .cr{display:block;margin-top:8px}
 .menu .msep{height:10px}
+.sh-head .sh-back{margin:0 -4px 0 -10px}
+.sh-back svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .menu .mi{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;margin:0 6px 0 0}
 .edw .pvbox{position:relative;margin-top:6px;padding:9px 10px;border:1px dashed var(--line);border-radius:8px;background:var(--surf);white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font-size:1rem;line-height:1.4}
 .pvbox .pvh{color:var(--mut);font-style:italic}
@@ -502,7 +504,7 @@ body.m-compact .card{padding-top:6px;padding-bottom:6px}
 <script>
 'use strict';
 /* ===== Константы и состояние ===== */
-const APP_VERSION='1.96',APP_DATE='23.12.2026';
+const APP_VERSION='1.97',APP_DATE='23.12.2026';
 const KEY='techbase_v1', BKEY='techbase_v1_backup', AKEY='techbase_v1_auto';
 const DEF_TABS=['Windows','SolidWorks','Excel','AutoCAD','Inventor','Chrome','Компьютер / ноутбук','Оргтехника'];
 const FIELDS=[['title','Название'],['hotkey','Горячая клавиша'],['command','Команда'],['desc','Описание'],['steps','Инструкция'],['note','Примечание']];
@@ -882,7 +884,8 @@ function hideToast(){$('#toast').style.display='none'}
 let hDepth=0,hTouch=0,hQ=0,hSched=false,hBusy=0,hSpare=0;
 ['pointerdown','touchstart','keydown','click'].forEach(t=>document.addEventListener(t,()=>{hTouch=Date.now()},true));
 const hOk=()=>DOC===document&&Date.now()-hTouch<2500;
-function hPush(api){if(!hOk())return;try{history.pushState({th:1,d:hDepth+1},'');hDepth++;api._h=true}catch(e){}}
+function hPush(api){if(hQ>0&&hDepth>0){hQ--;api._h=true;return}   /* окно закрыли и сразу открыли другое: берём освободившуюся запись, а не ставим новую */
+  if(!hOk())return;try{history.pushState({th:1,d:hDepth+1},'');hDepth++;api._h=true}catch(e){}}
 function hGo(n){
   hQ+=n;
   if(!hSched){hSched=true;queueMicrotask(()=>{const k=Math.min(hQ,hDepth);hQ=0;hSched=false;if(k>0)try{history.go(-k)}catch(e){}})}
@@ -908,7 +911,10 @@ window.addEventListener('popstate',async e=>{
   if(!hBusy&&hSpare>0){const n=hSpare;hSpare=0;hGo(n)}
 });
 try{if(history.state&&history.state.th)history.replaceState(null,'')}catch(e){}
+let pendBack=null;   /* куда ведёт стрелка «назад» у следующего окна; ставится из меню */
+function goSub(back,fn){pendBack=back;try{fn()}finally{pendBack=null}}
 function sheet({title,body,foot,guard,noHead,cls}){
+  const bkFn=pendBack;pendBack=null;
   const ov=DOC.createElement('div');ov.className='ov';
   ov.innerHTML='<div class="sheet" role="dialog" aria-modal="true"><div class="sh-head"><h3></h3><button class="ibtn" data-x aria-label="Закрыть">✕</button></div><div class="sheet-body"></div><div class="sh-foot"></div></div>';
   if(noHead){$('.sh-head',ov).remove();$('.sheet',ov).insertAdjacentHTML('afterbegin','<button class="ibtn sh-x" data-x aria-label="Закрыть">✕</button>')}
@@ -938,6 +944,11 @@ function sheet({title,body,foot,guard,noHead,cls}){
   api.esc=()=>api.tryClose();
   ov.addEventListener('mousedown',e=>{if(e.target===ov)api.tryClose()});
   $('[data-x]',ov).onclick=()=>api.tryClose();
+  if(bkFn&&!noHead){const b=DOC.createElement('button');b.className='ibtn sh-back';b.setAttribute('aria-label','Назад');
+    b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+    b.onclick=async()=>{if(guard)await api.tryClose();else api.close();   /* без await: закрытие и открытие в одном такте, иначе «Назад» истории успевает убрать новое окно */
+      if(!stack.includes(api))bkFn()};
+    $('.sh-head',ov).insertBefore(b,$('h3',ov))}
   stack.push(api);hPush(api);$('#modalRoot').append(ov);lockSync();return api;
 }
 function lockSync(){DOC.documentElement.classList.toggle('lock',stack.length>0)}
@@ -2831,8 +2842,8 @@ function openMenu(){
   const sh=sheet({title:'Меню',body:el});
   el.addEventListener('click',e=>{
     const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;sh.close();
-    if(m==='settings')openSettingsMenu();
-    else if(m==='data')openData();
+    if(m==='settings')goSub(openMenu,openSettingsMenu);
+    else if(m==='data')goSub(openMenu,openData);
     else if(m==='sel')enterSel();
     else if(m==='gnew'){view='tab';reorder=false;render();newGroup(null)}
     else if(m==='trash'){view='trash';reorder=false;render();WIN.scrollTo(0,0)}
@@ -2844,27 +2855,30 @@ function openMenu(){
 }
 /* Данные: синхронизация, проверка, экспорт, импорт */
 function openData(){
+  pendBack=openMenu;   /* всегда открываются из главного меню */
   const el=DOC.createElement('div');el.className='menu';
   const B=(k,l,n,c)=>'<button data-m="'+k+'"'+(c?' class="'+c+'"':'')+'>'+mIc(k)+'<span>'+l+'</span>'+(n!=null?'<span class="n">'+n+'</span>':'')+'</button>';
   el.innerHTML=B('sync','Синхронизировать',!syncCfg()?'не настроена':syncSt().lastSync?fmt(syncSt().lastSync):'ещё не было')+B('dups','Дубли клавиш')+B('text','Экспорт в текст')+'<div class="msep"></div>'+B('export','Экспорт в файл',null,'mhl')+B('import','Импорт из файла');
   const sh=sheet({title:'Данные',body:el});
   el.addEventListener('click',e=>{
     const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;sh.close();
-    if(m==='sync')syncNow();else if(m==='dups')openDups();else if(m==='text')doTextExport();
+    if(m==='sync')syncNow();else if(m==='dups')goSub(openData,openDups);else if(m==='text')doTextExport();
     else if(m==='export')exportFile();else if(m==='import')doImport();
   });
 }
 /* Настройки: все настройки в одном списке */
 function openSettingsMenu(){
+  pendBack=openMenu;   /* всегда открываются из главного меню */
   const el=DOC.createElement('div');el.className='menu';
   const B=(k,l,n)=>'<button data-m="'+k+'">'+(k==='sync'?'<svg class="mi" viewBox="0 0 24 24" aria-hidden="true">'+MCLOUD+'</svg>':mIc(k))+'<span>'+l+'</span><span class="n">'+(n?n+' ':'')+'›</span></button>';
   el.innerHTML=B('tabs','Вкладки')+B('look','Оформление')+B('edit','Редактор')+(miniOk()?B('mini','Мини-окно'):'')+B('hid','Скрытое')+B('lock','Защита входа',lkRec()?'включена':'')+B('sync','Синхронизация')+B('copies','Копии')+B('upd','Обновления',APP_VERSION);
   const sh=sheet({title:'Настройки',body:el});
   el.addEventListener('click',e=>{
     const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;sh.close();
-    if(m==='tabs')openTabs();else if(m==='look')openLookMenu();else if(m==='edit')openLookMenu(null,'edit');
-    else if(m==='mini')openLookMenu(null,'mini');else if(m==='hid')openLookMenu(null,'hid');
-    else if(m==='lock')openLock();else if(m==='sync')openSyncSettings();else if(m==='copies')openSettings();else if(m==='upd')checkUpdate();
+    const go=f=>goSub(openSettingsMenu,f);
+    if(m==='tabs')go(()=>openTabs());else if(m==='look')go(()=>openLookMenu());else if(m==='edit')go(()=>openLookMenu(null,'edit'));
+    else if(m==='mini')go(()=>openLookMenu(null,'mini'));else if(m==='hid')go(()=>openLookMenu(null,'hid'));
+    else if(m==='lock')go(()=>openLock());else if(m==='sync')go(()=>openSyncSettings());else if(m==='copies')go(()=>openSettings());else if(m==='upd')checkUpdate();
   });
 }
 function openSyncSettings(){
