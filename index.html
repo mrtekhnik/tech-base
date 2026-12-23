@@ -504,7 +504,7 @@ body.m-compact .card{padding-top:6px;padding-bottom:6px}
 <script>
 'use strict';
 /* ===== Константы и состояние ===== */
-const APP_VERSION='1.97',APP_DATE='23.12.2026';
+const APP_VERSION='1.98',APP_DATE='23.12.2026';
 const KEY='techbase_v1', BKEY='techbase_v1_backup', AKEY='techbase_v1_auto';
 const DEF_TABS=['Windows','SolidWorks','Excel','AutoCAD','Inventor','Chrome','Компьютер / ноутбук','Оргтехника'];
 const FIELDS=[['title','Название'],['hotkey','Горячая клавиша'],['command','Команда'],['desc','Описание'],['steps','Инструкция'],['note','Примечание']];
@@ -881,11 +881,11 @@ function hideToast(){$('#toast').style.display='none'}
    Каждое открытое окно (лист или диалог) ставит запись в историю, но только в ответ на касание или клавишу.
    «Назад» закрывает верхнее окно; кнопки закрытия сами возвращают историю на шаг назад. Записи-«пола» нет:
    с главного экрана «Назад» уходит из приложения (в лаунчере - к плиткам) с первого нажатия. */
-let hDepth=0,hTouch=0,hQ=0,hSched=false,hBusy=0,hSpare=0;
+let hForce=0,hDepth=0,hTouch=0,hQ=0,hSched=false,hBusy=0,hSpare=0;
 ['pointerdown','touchstart','keydown','click'].forEach(t=>document.addEventListener(t,()=>{hTouch=Date.now()},true));
 const hOk=()=>DOC===document&&Date.now()-hTouch<2500;
 function hPush(api){if(hQ>0&&hDepth>0){hQ--;api._h=true;return}   /* окно закрыли и сразу открыли другое: берём освободившуюся запись, а не ставим новую */
-  if(!hOk())return;try{history.pushState({th:1,d:hDepth+1},'');hDepth++;api._h=true}catch(e){}}
+  if(!(hForce&&DOC===document)&&!hOk())return;try{history.pushState({th:1,d:hDepth+1},'');hDepth++;api._h=true}catch(e){}}
 function hGo(n){
   hQ+=n;
   if(!hSched){hSched=true;queueMicrotask(()=>{const k=Math.min(hQ,hDepth);hQ=0;hSched=false;if(k>0)try{history.go(-k)}catch(e){}})}
@@ -941,13 +941,14 @@ function sheet({title,body,foot,guard,noHead,cls}){
     close(){ov.remove();stack=stack.filter(x=>x!==api);lockSync();hRel(api)},
     async tryClose(){if(guard&&!(await guard()))return;api.close()},
     setTitle(t){if($('h3',ov))$('h3',ov).textContent=t}};
-  api.esc=()=>api.tryClose();
+  /* окно из меню: Esc и системная «Назад» — на шаг назад (в родительское окно); ✕, «Закрыть» и касание мимо окна закрывают всё */
+  api.esc=bkFn&&!noHead?async()=>{if(guard&&!(await guard()))return;api.close();hForce=1;try{bkFn()}finally{hForce=0}}:()=>api.tryClose();
+  api.back=api.esc;
   ov.addEventListener('mousedown',e=>{if(e.target===ov)api.tryClose()});
   $('[data-x]',ov).onclick=()=>api.tryClose();
   if(bkFn&&!noHead){const b=DOC.createElement('button');b.className='ibtn sh-back';b.setAttribute('aria-label','Назад');
     b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
-    b.onclick=async()=>{if(guard)await api.tryClose();else api.close();   /* без await: закрытие и открытие в одном такте, иначе «Назад» истории успевает убрать новое окно */
-      if(!stack.includes(api))bkFn()};
+    b.onclick=()=>api.esc();
     $('.sh-head',ov).insertBefore(b,$('h3',ov))}
   stack.push(api);hPush(api);$('#modalRoot').append(ov);lockSync();return api;
 }
@@ -2847,7 +2848,7 @@ function openMenu(){
     else if(m==='sel')enterSel();
     else if(m==='gnew'){view='tab';reorder=false;render();newGroup(null)}
     else if(m==='trash'){view='trash';reorder=false;render();WIN.scrollTo(0,0)}
-    else if(m==='help')openHelp();
+    else if(m==='help')goSub(openMenu,openHelp);
     else if(m==='hshow')hidShowAll();
     else if(m==='hhide')hidHide();
     else if(m==='lockNow')lkLockNow();
@@ -4230,6 +4231,7 @@ if(storageFailed)renderBanner();
 <li><b>Выбрать</b>, <b>Новая группа</b>, <b>Корзина</b> — работа с записями.</li>
 <li><b>Показать скрытое</b> / <b>Скрыть снова</b> и <b>Заблокировать</b> — когда включены скрытие и защита входа.</li>
 <li><b>Данные</b> — «Синхронизировать», «Дубли клавиш», «Экспорт в текст», «Экспорт в файл», «Импорт из файла».</li>
+<li>Вложенные окна (из «Настроек», «Данных», «Справки») имеют стрелку «‹». Стрелка, Esc и системная «Назад» возвращают на шаг назад, а ✕ и касание мимо окна закрывают всё.</li>
 <li>Быстрая запись — кнопка ⚡ на экране, мини-окно — кнопка в шапке или Ctrl+M, синхронизация — кнопка ⟳ в шапке.</li>
 </ul>
 
