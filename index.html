@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Тех. база">
 <title>Моя техническая база</title>
-<!-- Моя техническая база, версия 1.94 -->
+<!-- Моя техническая база, версия 1.95 -->
 <script>
 /* защита входа: экран блокировки включается до отрисовки программы */
 try{if(localStorage.getItem('techbase_lock')){var _k=+sessionStorage.getItem('techbase_keep')||0;sessionStorage.removeItem('techbase_keep');if(!(_k&&Date.now()-_k<10000))document.documentElement.classList.add('applock')}}catch(e){}
@@ -273,6 +273,8 @@ body.nofab:not(.selon) #top{bottom:16px}
 .kc{min-width:42px;height:38px;padding:0 10px;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;background:var(--key);font:600 .9rem ui-monospace,Consolas,monospace}
 .kc.on{background:var(--acc);color:var(--accink);border-color:var(--acc)}
 .ver{margin-top:14px;font-size:.8rem;color:var(--mut)}
+.ver .cr{display:block;margin-top:8px}
+.menu .msep{height:10px}
 .edw .pvbox{position:relative;margin-top:6px;padding:9px 10px;border:1px dashed var(--line);border-radius:8px;background:var(--surf);white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font-size:1rem;line-height:1.4}
 .pvbox .pvh{color:var(--mut);font-style:italic}
 .sheet.fs .sheet-body::after{content:'';display:block;height:90px}
@@ -499,7 +501,7 @@ body.m-compact .card{padding-top:6px;padding-bottom:6px}
 <script>
 'use strict';
 /* ===== Константы и состояние ===== */
-const APP_VERSION='1.94';
+const APP_VERSION='1.95',APP_DATE='23.12.2026';
 const KEY='techbase_v1', BKEY='techbase_v1_backup', AKEY='techbase_v1_auto';
 const DEF_TABS=['Windows','SolidWorks','Excel','AutoCAD','Inventor','Chrome','Компьютер / ноутбук','Оргтехника'];
 const FIELDS=[['title','Название'],['hotkey','Горячая клавиша'],['command','Команда'],['desc','Описание'],['steps','Инструкция'],['note','Примечание']];
@@ -765,16 +767,16 @@ async function hidSetFlag(kind,id,level){
   hidCut();save();
   if(hshown<2&&hkey)await hidRelock();
   render();
-  hToast(level?'Скрыто'+(level===2?' под пароль':'')+(hshown>=level?' (сейчас показано, исчезнет при «Скрыть снова»)':'. Вернуть: меню → Ещё → «Показать скрытые»'):'Скрытие снято');
+  hToast(level?'Скрыто'+(level===2?' под пароль':'')+(hshown>=level?' (сейчас показано, исчезнет при «Скрыть снова»)':'. Вернуть: меню → «Показать скрытое»'):'Скрытие снято');
 }
 async function hidDialog(kind,id){
   const n=kind==='t'?tab(id):kind==='g'?grp(id):get(id);if(!n)return;
   if(n.hid)return hidSetFlag(kind,id,0);
   const c=hidCfg(),what=kind==='t'?'вкладка «'+n.name+'» со всем содержимым':kind==='g'?'группа «'+n.name+'» со всем содержимым':'запись «'+titleOf(n)+'»';
-  if(!c.lv1&&!c.lv2)return info('Скрытие отключено','Включите уровни скрытия в меню → «Оформление и размеры» → «Скрытое».');
+  if(!c.lv1&&!c.lv2)return info('Скрытие отключено','Включите уровни скрытия в меню → Настройки → Скрытое.');
   const sy=!!syncCfg();
   const b=[{label:'Отмена',value:null}];if(c.lv1)b.push({label:'Без пароля',value:1,kind:c.lv2?'':'pri'});if(c.lv2)b.push({label:'Под пароль',value:2,kind:'pri'});
-  const r=await dlg({title:'Скрыть',html:'<p>Скрыть: '+esc(what)+'.</p><p><b>Без пароля</b> — пропадёт из списков и поиска; вернуть можно через меню → Ещё → «Показать скрытые».'+(sy?' При синхронизации уйдёт в облако с пометкой «скрыто», в открытом виде.':'')+'</p><p><b>Под пароль</b> — то же, но хранится зашифрованным, показать можно только по паролю.'+(sy?' В облако не отправляется: при следующей синхронизации копия исчезнет из облака и с других устройств.':'')+'</p>',buttons:b});
+  const r=await dlg({title:'Скрыть',html:'<p>Скрыть: '+esc(what)+'.</p><p><b>Без пароля</b> — пропадёт из списков и поиска; вернуть можно через меню → «Показать скрытое».'+(sy?' При синхронизации уйдёт в облако с пометкой «скрыто», в открытом виде.':'')+'</p><p><b>Под пароль</b> — то же, но хранится зашифрованным, показать можно только по паролю.'+(sy?' В облако не отправляется: при следующей синхронизации копия исчезнет из облака и с других устройств.':'')+'</p>',buttons:b});
   if(r.v)await hidSetFlag(kind,id,r.v);
 }
 function hidPack(){
@@ -806,12 +808,12 @@ function hidApplySync(F){
 /* настройки */
 function hidSettingsNode(){
   const c=hidCfg(),el=DOC.createElement('div');
-  el.innerHTML='<p class="hint">Скрыть вкладку, группу, подгруппу или запись можно в их меню («Скрыть…»). Скрытое пропадает из списков и поиска, возвращается через главное меню → «Показать скрытые».</p>'+
+  el.innerHTML='<p class="hint">Скрыть вкладку, группу, подгруппу или запись можно в их меню («Скрыть…»). Скрытое пропадает из списков и поиска, возвращается через меню → «Показать скрытое».</p>'+
    '<div class="lsub">Когда прятать показанное снова</div><div class="segs"><button class="seg'+(c.auto?' on':'')+'" data-h="auto1">Автоматически</button><button class="seg'+(!c.auto?' on':'')+'" data-h="auto0">Только вручную</button></div><p class="hint">Автоматически: при сворачивании, блокировке и бездействии. Вручную: только кнопкой «Скрыть снова» (Ctrl+Shift+H).</p>'+
    '<div class="fld"'+(c.auto?'':' hidden')+'><label>Бездействие до автоскрытия, минут</label><select id="hMin">'+[1,2,5,10,30].map(m=>'<option value="'+m+'"'+(c.min===m?' selected':'')+'>'+m+'</option>').join('')+'</select></div>'+
    '<div class="chk"><input type="checkbox" id="hNote"'+(c.note?' checked':'')+'><label for="hNote">Показывать уведомления о скрытом</label></div>'+
    '<div class="chk"><input type="checkbox" id="hBar"'+(c.bar?' checked':'')+'><label for="hBar">Показывать плашку «Показано скрытое»</label></div>'+
-   '<div class="chk"><input type="checkbox" id="hMenu"'+(c.menu?' checked':'')+'><label for="hMenu">Показывать пункт «Показать скрытые» в меню</label></div><p class="hint">Если выключено, открывать скрытое можно по Ctrl+Shift+H или долгим нажатием на название приложения.</p>'+
+   '<div class="chk"><input type="checkbox" id="hMenu"'+(c.menu?' checked':'')+'><label for="hMenu">Показывать пункт «Показать скрытое» в меню</label></div><p class="hint">Если выключено, открывать скрытое можно по Ctrl+Shift+H или долгим нажатием на название приложения.</p>'+
    '<div class="chk"><input type="checkbox" id="hLv1"'+(c.lv1?' checked':'')+'><label for="hLv1">Разрешить скрытие без пароля</label></div>'+
    '<div class="chk"><input type="checkbox" id="hLv2"'+(c.lv2?' checked':'')+'><label for="hLv2">Разрешить скрытие под пароль</label></div>'+
    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn" data-h="pw">Сменить пароль скрытого</button><button class="btn dng" data-h="wipe">Удалить хранилище под паролем</button></div>';
@@ -1777,7 +1779,7 @@ $('#main').addEventListener('click',async ev=>{
       case 'favord':favOrd=!favOrd;render();break;
       case 'favfold':{const ui=fset(),k=b.dataset.k;ui[k]=!ui[k];save();render();break}
       case 'archtoggle':{const t=tab(curTab);t.archOpen=!t.archOpen;save();render();break}
-      case 'archhide':{tab(curTab).arch='hide';save();render();toast('Раздел «Архив» скрыт. Вернуть: «Настройки вкладок» → кнопка 🗄');break}
+      case 'archhide':{tab(curTab).arch='hide';save();render();toast('Раздел «Архив» скрыт. Вернуть: Меню → Настройки → Вкладки → кнопка 🗄');break}
       case 'gup':case 'gdown':moveSibling('g',gid,b.dataset.a==='gup'?-1:1);break;
       case 'gnew':await newGroup(null);break;
       case 'gadd':openForm(null,{groupId:gid});break;
@@ -2814,43 +2816,56 @@ function openMenu(){
   hidTidy();
   const cnt=s=>S.entries.filter(e=>e.status===s&&!e.bundle).length+S.groups.filter(g=>g.status===s&&g.bundle===g.id).length;
   const el=DOC.createElement('div');el.className='menu';
-  let more=false;
-  const draw=()=>{
-    el.innerHTML='<button data-m="quick">⚡ Быстрая запись во «Входящие»</button>'+(S.tabs.length?'<button data-m="sel">☑ Выбрать несколько записей</button>':'')+(S.tabs.length&&curTab?'<button data-m="gnew">＋ Новая группа в этой вкладке</button>':'')+
-      '<button data-m="tabsmgr">Настройки вкладок</button><button data-m="look">Оформление и размеры</button>'+
-      '<button data-m="help">❓ Справка</button>'+
-      '<button data-m="dups">Проверка дублей клавиш</button>'+
-      (miniOk()?'<button data-m="mini">'+(pip?'Вернуть из мини-окна':'Мини-окно поверх всех окон')+'<span class="n">Ctrl+M</span></button>':'')+
-      (lkRec()?'<button data-m="lockNow">🔒 Заблокировать сейчас</button>':'')+
-      '<button data-m="trash">Корзина<span class="n">'+cnt('trash')+'</span></button>'+
-      '<button data-m="export" class="mhl">Экспорт в файл (резервная копия)</button>'+
-      '<button data-m="import">Импорт из файла</button>'+
-      '<button data-more>'+(more?'Свернуть ▴':'Ещё ▾')+'</button>'+
-      (more?'<button data-m="sync">⟳ Синхронизировать</button>'+(hidCfg().menu&&(!hshown||(hshown<2&&hidHas2()))?'<button data-m="hshow">👁 Показать скрытые<span class="n">Ctrl+Shift+H</span></button>':'')+(hidCfg().menu&&hshown?'<button data-m="hhide">👁 Скрыть снова'+(hshown<2&&hidHas2()?'':'<span class="n">Ctrl+Shift+H</span>')+'</button>':'')+'<button data-m="lock">🔒 Защита входа'+(lkRec()?'<span class="n">включена</span>':'')+'</button><button data-m="update">Проверить обновление</button><button data-m="settings">Синхронизация, копии и данные</button><button data-m="text">Экспорт в текстовый файл</button>':'')+
-      '<div class="ver">Записей: '+S.entries.filter(e=>e.status==='active').length+(S.entries.some(e=>e.status==='archive')?' (ещё '+S.entries.filter(e=>e.status==='archive').length+' в архиве)':'')+'<br>Версия программы: '+APP_VERSION+'<br>Последний экспорт: '+(S.settings.lastExport?fmt(S.settings.lastExport):'—')+'<br>Последний импорт: '+(S.settings.lastImport?fmt(S.settings.lastImport):'—')+'<br>Синхронизация: '+(!syncCfg()?'не настроена':syncSt().lastSync?fmt(syncSt().lastSync):'ещё не было')+'</div>';
-  };
-  draw();
+  const B=(k,l,n)=>'<button data-m="'+k+'">'+l+(n!=null?'<span class="n">'+n+'</span>':'')+'</button>';
+  const hm=hidCfg().menu,showB=hm&&(!hshown||(hshown<2&&hidHas2())),hideB=hm&&hshown;
+  const grp2=[showB?B('hshow','Показать скрытое','Ctrl+Shift+H'):'',hideB?B('hhide','Скрыть снова',showB?'':'Ctrl+Shift+H'):'',lkRec()?B('lockNow','Заблокировать'):''].join('');
+  el.innerHTML=B('settings','Настройки','›')+'<div class="msep"></div>'+
+    (S.tabs.length?B('sel','Выбрать'):'')+(S.tabs.length&&curTab?B('gnew','Новая группа'):'')+B('trash','Корзина',cnt('trash'))+
+    (grp2?'<div class="msep"></div>'+grp2:'')+'<div class="msep"></div>'+
+    B('data','Данные','›')+B('help','Справка')+
+    '<div class="ver">Записей: '+S.entries.filter(e=>e.status==='active').length+(S.entries.some(e=>e.status==='archive')?' (ещё '+S.entries.filter(e=>e.status==='archive').length+' в архиве)':'')+'<br>Версия '+APP_VERSION+' от '+APP_DATE+'<br>Последний экспорт: '+(S.settings.lastExport?fmt(S.settings.lastExport):'—')+'<br>Последний импорт: '+(S.settings.lastImport?fmt(S.settings.lastImport):'—')+'<br>Синхронизация: '+(!syncCfg()?'не настроена':syncSt().lastSync?fmt(syncSt().lastSync):'ещё не было')+'<span class="cr">© 2026 Сергей Добычин. Все права защищены.</span></div>';
   const sh=sheet({title:'Меню',body:el});
   el.addEventListener('click',e=>{
-    if(e.target.closest('[data-more]')){more=!more;draw();return}
     const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;sh.close();
-    if(m==='sel')enterSel();
+    if(m==='settings')openSettingsMenu();
+    else if(m==='data')openData();
+    else if(m==='sel')enterSel();
     else if(m==='gnew'){view='tab';reorder=false;render();newGroup(null)}
-    else if(m==='tabsmgr')openTabs();
-    else if(m==='look')openLookMenu();
-    else if(m==='quick')openQuick();
-    else if(m==='dups')openDups();
-    else if(m==='mini')openMini();
+    else if(m==='trash'){view='trash';reorder=false;render();WIN.scrollTo(0,0)}
     else if(m==='help')openHelp();
     else if(m==='hshow')hidShowAll();
     else if(m==='hhide')hidHide();
-    else if(m==='lock')openLock();
     else if(m==='lockNow')lkLockNow();
-    else if(m==='update')checkUpdate();
-    else if(m==='sync')syncNow();
-    else if(['fav','archive','trash'].includes(m)){view=m;reorder=false;render();WIN.scrollTo(0,0)}
-    else if(m==='export')exportFile();else if(m==='text')doTextExport();else if(m==='import')doImport();else openSettings();
   });
+}
+/* Данные: синхронизация, проверка, экспорт, импорт */
+function openData(){
+  const el=DOC.createElement('div');el.className='menu';
+  const B=(k,l,n,c)=>'<button data-m="'+k+'"'+(c?' class="'+c+'"':'')+'>'+l+(n!=null?'<span class="n">'+n+'</span>':'')+'</button>';
+  el.innerHTML=B('sync','Синхронизировать',!syncCfg()?'не настроена':syncSt().lastSync?fmt(syncSt().lastSync):'ещё не было')+B('dups','Дубли клавиш')+B('text','Экспорт в текст')+'<div class="msep"></div>'+B('export','Экспорт в файл',null,'mhl')+B('import','Импорт из файла');
+  const sh=sheet({title:'Данные',body:el});
+  el.addEventListener('click',e=>{
+    const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;sh.close();
+    if(m==='sync')syncNow();else if(m==='dups')openDups();else if(m==='text')doTextExport();
+    else if(m==='export')exportFile();else if(m==='import')doImport();
+  });
+}
+/* Настройки: все настройки в одном списке */
+function openSettingsMenu(){
+  const el=DOC.createElement('div');el.className='menu';
+  const B=(k,l,n)=>'<button data-m="'+k+'">'+l+'<span class="n">'+(n?n+' ':'')+'›</span></button>';
+  el.innerHTML=B('tabs','Вкладки')+B('look','Оформление')+B('edit','Редактор')+(miniOk()?B('mini','Мини-окно'):'')+B('hid','Скрытое')+B('lock','Защита входа',lkRec()?'включена':'')+B('sync','Синхронизация')+B('copies','Копии')+B('upd','Обновления',APP_VERSION);
+  const sh=sheet({title:'Настройки',body:el});
+  el.addEventListener('click',e=>{
+    const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;sh.close();
+    if(m==='tabs')openTabs();else if(m==='look')openLookMenu();else if(m==='edit')openLookMenu(null,'edit');
+    else if(m==='mini')openLookMenu(null,'mini');else if(m==='hid')openLookMenu(null,'hid');
+    else if(m==='lock')openLock();else if(m==='sync')openSyncSettings();else if(m==='copies')openSettings();else if(m==='upd')checkUpdate();
+  });
+}
+function openSyncSettings(){
+  const el=DOC.createElement('div');el.append(syncSettingsNode());
+  sheet({title:'Синхронизация',body:el});
 }
 function readBackup(){
   try{const b=JSON.parse(localStorage.getItem(BKEY));if(b&&b.data&&!validate(b.data,false))return b}catch(e){}
@@ -2864,8 +2879,7 @@ function openSettings(){
    '<div class="vh">Резервная копия перед заменой данных</div><p class="hint">'+(b?'Сохранена '+fmt(b.at)+' ('+b.data.entries.length+' '+pl(b.data.entries.length,['запись','записи','записей'])+').':'Копии пока нет. Она создаётся автоматически перед операцией «Заменить все данные».')+'</p>'+
    (b?'<button class="btn" data-a="restore">Восстановить из резервной копии</button>':'')+
    '<p class="ver">Моя техническая база, версия '+APP_VERSION+'</p><p class="hint" style="margin-top:16px">Данные хранятся в браузере этого устройства. Их может стереть очистка данных сайтов или переустановка браузера, а внутренняя копия исчезнет вместе с ними. Периодически делайте экспорт в файл и держите файл вне браузера.</p>';
-  el.append(syncSettingsNode());
-  const sh=sheet({title:'Синхронизация, копии и данные',body:el});
+  const sh=sheet({title:'Копии',body:el});
   $('#stRem',el).onchange=e=>{S.settings.remind=e.target.checked;if(e.target.checked)S.settings.snoozeUntil=0;save();renderBanner()};
   el.addEventListener('click',e=>{if(e.target.closest('[data-a=restore]')){sh.close();restoreBackup()}else if(e.target.closest('[data-a=auto]')){sh.close();openAutoMenu()}});
 }
@@ -3260,11 +3274,16 @@ function groupize(h){
     out+='<section class="lg"><button type="button" class="lgh" data-g="'+id+'" aria-expanded="'+op+'"><span>'+hd[1]+'</span><i>'+(op?'▴':'▾')+'</i></button><div class="lgb"'+(op?'':' hidden')+'>'+html+'</div></section>';}
   return out;
 }
-function openLookMenu(focus){
+function lookPart(part,h){
+  if(part&&part!=='look'){const ps=h.split('\u0001').slice(1);for(const p of ps){const k=p.indexOf('\u0002');if(p.slice(0,k).split('|')[0]===part)return p.slice(k+1)}return ''}
+  const keep=['theme','view','size','card','keys','cmd','acc','tint','feat','end'];
+  return groupize(h.split('\u0001').map((p,i)=>i===0?p:(keep.includes(p.slice(0,p.indexOf('\u0002')).split('|')[0])?'\u0001'+p:'')).join(''));
+}
+function openLookMenu(focus,part){
   if(focus)lookOpen.add(focus);
   const L=lset(),el=DOC.createElement('div');
   const draw=()=>{
-    el.innerHTML=groupize('\u0001theme|Тема\u0002<div class="segs">'+THEMES.map(([k,l])=>'<button class="seg'+(L.theme===k?' on':'')+'" data-th="'+k+'">'+l+'</button>').join('')+'</div>'+
+    el.innerHTML=lookPart(part,'\u0001theme|Тема\u0002<div class="segs">'+THEMES.map(([k,l])=>'<button class="seg'+(L.theme===k?' on':'')+'" data-th="'+k+'">'+l+'</button>').join('')+'</div>'+
       '\u0001view|Режим отображения\u0002'+viewHTML()+'\u0001size|Размер текста\u0002<div class="sizestep"><button class="btn" data-step="-1" aria-label="Меньше">A−</button><span>'+(SIZES.find(x=>x[0]===L.size)||SIZES[3])[2]+' px</span><button class="btn" data-step="1" aria-label="Больше">A+</button></div><div class="segs">'+SIZES.map(([k,l])=>'<button class="seg'+(L.size===k?' on':'')+'" data-sz="'+k+'">'+l+'</button>').join('')+'</div>'+
       '\u0001card|Карточка записи в списке\u0002<div class="lsub">Сколько строк текста показывать</div><div class="segs">'+CLS.map(([k,l])=>'<button class="seg'+(L.cl===k?' on':'')+'" data-cl="'+k+'">'+l+'</button>').join('')+'</div><div class="lsub">Цвет текста на карточке (градация серого)</div><div class="segs">'+CXL.map(([k,l])=>'<button class="seg'+(L.cx===k?' on':'')+'" data-cx="'+k+'">'+l+'</button>').join('')+'</div><div class="lsub">Высота карточки (отступы)</div><div class="segs">'+CDS.map(([k,l])=>'<button class="seg'+(L.cd===k?' on':'')+'" data-cd="'+k+'">'+l+'</button>').join('')+'</div>'+
       '\u0001keys|Горячие клавиши в тексте\u0002<div class="sizestep"><button class="btn" data-ks="-1" aria-label="Клавиши меньше">A−</button><span>'+KBS_L[Math.max(0,Math.min(KBS.length-1,+L.kbs||0))]+'</span><button class="btn" data-ks="1" aria-label="Клавиши больше">A+</button><span class="kbprev"><kbd>Ctrl</kbd><span class="plus">+</span><kbd>Shift</kbd><span class="plus">+</span><kbd>B</kbd></span></div>'+
@@ -3280,7 +3299,7 @@ function openLookMenu(focus){
     const hs=el.querySelector('#hidSlot');if(hs)hs.append(hidSettingsNode());
   };
   draw();
-  const sh=sheet({title:'Оформление и размеры',body:el});
+  const sh=sheet({title:({edit:'Редактор',mini:'Мини-окно',hid:'Скрытое'})[part]||'Оформление',body:el});
   miniCfgBind(el,()=>{lookOpen.add('mini');draw()});
   const upd=()=>{applyLook();save();draw()};
   el.addEventListener('click',e=>{
@@ -3669,7 +3688,7 @@ async function lkSetNew(title,intro,keep){
   return lkSave({v:1,kind:f.kind,salt,iter,hash,auto:old&&old.auto!=null?old.auto:60,bio:old?old.bio:null,fails:0,until:0});
 }
 async function openLock(){
-  const bs=await bioSupported(),cr=lkCrypto();
+  let bs=false;const cr=lkCrypto();   /* окно открываем сразу: после await его съедала отложенная «Назад» от закрытого меню */
   const el=DOC.createElement('div');
   const sh=sheet({title:'Защита входа',body:el});
   const draw=()=>{
@@ -3689,6 +3708,7 @@ async function openLock(){
       '<div class="vh">Пароль</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="chg">Сменить '+lkWord(r.kind)+'</button><button class="btn dng" data-a="off">Отключить защиту</button></div>'+note;
   };
   draw();
+  bioSupported().then(v=>{if(v!==bs){bs=v;if(el.isConnected&&!el.querySelector('input'))draw()}}).catch(()=>{});
   el.addEventListener('change',ev=>{
     const sl=ev.target.closest&&ev.target.closest('[data-sel]');if(!sl)return;
     const r=lkRec();if(!r)return;
@@ -3922,7 +3942,7 @@ async function syncOnce(cfg){
 }
 async function syncNow(){
   const cfg=syncCfg();
-  if(!cfg){await info('Синхронизация не настроена','Подключите репозиторий в настройках: Меню → Ещё → Синхронизация, копии и данные → «Синхронизация через GitHub».');openSettings();return}
+  if(!cfg){await info('Синхронизация не настроена','Подключите репозиторий в настройках: Меню → Настройки → Синхронизация.');openSyncSettings();return}
   if(syncing)return;
   syncing=true;$('#btnSync').classList.add('spin');syncBusy(true,'Синхронизация…');
   try{
@@ -4040,7 +4060,7 @@ function miniCfgHTML(){
    MINI_ORDER.map(k=>'<div class="fld"><label style="color:var(--ink)"><input type="checkbox" style="width:auto" data-on="'+k+'"'+(c[k].on?' checked':'')+'> Мини-окно «'+MINI[k].n+'»</label><div style="display:flex;gap:8px;align-items:center"><input type="number" style="flex:1;min-width:0" data-w="'+k+'" min="240" max="1600" value="'+c[k].w+'" aria-label="Ширина"> × <input type="number" style="flex:1;min-width:0" data-h="'+k+'" min="120" max="1600" value="'+c[k].h+'" aria-label="Высота"></div></div>').join('')+
    '<div style="margin-top:12px"><button class="btn" data-mreset>Сбросить размеры мини-окон</button></div>';
 }
-/* обработчики настроек мини-окна: на корне окна «Оформление и размеры», переживают перерисовку */
+/* обработчики настроек мини-окна: на корне окна «Мини-окно», переживают перерисовку */
 function miniCfgBind(el,redraw){
   el.addEventListener('change',e=>{
     const t=e.target;if(!t.matches||!t.matches('[data-on],[data-w],[data-h]'))return;
@@ -4145,7 +4165,7 @@ if(storageFailed)renderBanner();
 
 <h4>Структура: вкладки, группы, записи</h4>
 <ul>
-<li><b>Вкладки</b> — верхний уровень (например, SolidWorks, Inventor, Windows). Переключение — нажатием на вкладку, список всех вкладок — стрелка ▾ слева, управление (добавить, переименовать, порядок, удалить) — значок настроек справа от вкладок или меню ☰ → «Настройки вкладок».</li>
+<li><b>Вкладки</b> — верхний уровень (например, SolidWorks, Inventor, Windows). Переключение — нажатием на вкладку, список всех вкладок — стрелка ▾ слева, управление (добавить, переименовать, порядок, удалить) — значок настроек справа от вкладок или меню ☰ → «Настройки» → «Вкладки».</li>
 <li><b>Группы</b> — папки внутри вкладки, могут быть вложенными (подгруппы). Меню группы: добавить запись, переименовать, подгруппа, в архив, удалить, а в разделе «Ещё» — дублировать, переместить в группу, перенести в другую вкладку и др. Нажатие на название группы сворачивает и разворачивает её, кнопка со стрелками в шапке — все папки сразу.</li>
 <li><b>Записи</b> — карточки с названием и содержимым. Нажатие на карточку открывает запись.</li>
 </ul>
@@ -4158,7 +4178,7 @@ if(storageFailed)renderBanner();
 <li><b>Список клавиш</b> и <b>Список команд</b> — таблицы «клавиша (команда) — пояснение». В списке можно делать заголовки-разделы и разделители, а также менять колонки местами (в записи и в настройках записи).</li>
 <li><b>Описание</b>, <b>Инструкция</b>, <b>Примечание</b> — свободный текст с разметкой (ниже).</li>
 <li><b>Группа</b> — в какую папку вкладки поместить запись.</li>
-<li><b>Теги</b> — метки для быстрого отбора (включаются в «Оформление и размеры» → «Функции»).</li>
+<li><b>Теги</b> — метки для быстрого отбора (включаются в меню ☰ → «Настройки» → «Оформление» → «Функции»).</li>
 </ul>
 <p>Порядок блоков внутри записи можно менять — у блоков в редакторе есть стрелки. Списки клавиш и команд в просмотре и редакторе можно сворачивать под заголовком, состояние запоминается.</p>
 
@@ -4186,42 +4206,51 @@ if(storageFailed)renderBanner();
 <h4>Избранное и последние</h4>
 <p>Звёздочка на карточке закрепляет запись наверху своего списка. В меню записи («⋯») пункт «Избранное» добавляет её во вкладку ★, где также видны недавно открытые записи.</p>
 
+<h4>Меню ☰</h4>
+<ul>
+<li><b>Настройки</b> — все настройки одним списком: «Вкладки», «Оформление», «Редактор», «Мини-окно» (на компьютере), «Скрытое», «Защита входа», «Синхронизация», «Копии», «Обновления».</li>
+<li><b>Выбрать</b>, <b>Новая группа</b>, <b>Корзина</b> — работа с записями.</li>
+<li><b>Показать скрытое</b> / <b>Скрыть снова</b> и <b>Заблокировать</b> — когда включены скрытие и защита входа.</li>
+<li><b>Данные</b> — «Синхронизировать», «Дубли клавиш», «Экспорт в текст», «Экспорт в файл», «Импорт из файла».</li>
+<li>Быстрая запись — кнопка ⚡ на экране, мини-окно — кнопка в шапке или Ctrl+M, синхронизация — кнопка ⟳ в шапке.</li>
+</ul>
+
 <h4>Быстрая запись</h4>
-<p>Кнопка ⚡ или меню ☰ → «Быстрая запись во «Входящие»»: впишите найденное или прочитанное одним куском текста, оформить можно позже — запись попадёт во вкладку «Входящие».</p>
+<p>Кнопка ⚡ внизу экрана: впишите найденное или прочитанное одним куском текста, оформить можно позже — запись попадёт во вкладку «Входящие».</p>
 
 <h4>Работа с несколькими записями и порядок</h4>
 <ul>
-<li>Меню ☰ → «Выбрать несколько записей»: отмечайте карточки (у папки есть отметка для всех записей). Доступно: переместить, объединить, в архив, удалить, а для архива и корзины — восстановить.</li>
+<li>Меню ☰ → «Выбрать»: отмечайте карточки (у папки есть отметка для всех записей). Доступно: переместить, объединить, в архив, удалить, а для архива и корзины — восстановить.</li>
 <li>Кнопка ↕ в шапке — режим порядка: тяните значок ⠿ или пользуйтесь стрелками, чтобы переставлять записи и группы, в том числе переносить в другие группы и выносить в корень вкладки. В мини-окне этой кнопки нет.</li>
 </ul>
 
 <h4>Архив и корзина</h4>
 <p>«В архив» убирает запись из обычных списков, но сохраняет (ищется кнопкой «Архив»). «Удалить» отправляет в корзину (меню ☰ → «Корзина»), откуда можно восстановить или удалить навсегда.</p>
 
-<h4>Проверка дублей клавиш</h4>
-<p>Меню ☰ → «Проверка дублей клавиш» показывает сочетания, записанные в нескольких записях одной вкладки. Если контекст разный (разные режимы программы), дубль можно пометить как допустимый.</p>
+<h4>Дубли клавиш</h4>
+<p>Меню ☰ → «Данные» → «Дубли клавиш» показывает сочетания, записанные в нескольких записях одной вкладки. Если контекст разный (разные режимы программы), дубль можно пометить как допустимый.</p>
 
-<h4>Оформление и размеры</h4>
-<p>Меню ☰ → «Оформление и размеры»: тема (светлая, тёмная и др.), размер текста, число строк в карточке, размер и шрифт клавиш и команд, цвет акцента, оттенок фона, включение тегов, поведение отмены в редакторе. Кнопка в шапке «Режим отображения» выбирает вид списка (несколько вариантов, в том числе для широкого экрана).</p>
+<h4>Оформление</h4>
+<p>Меню ☰ → «Настройки» → «Оформление»: тема (светлая, тёмная и др.), размер текста, число строк в карточке, размер и шрифт клавиш и команд, цвет акцента, оттенок фона, включение тегов. Поведение отмены в редакторе — «Настройки» → «Редактор». Кнопка в шапке «Режим отображения» выбирает вид списка (несколько вариантов, в том числе для широкого экрана).</p>
 
 <h4>Резервные копии и перенос данных</h4>
 <ul>
 <li><b>Куда сохранить копию.</b> «Экспорт в файл» открывает окно «Сохранить как…» (на компьютере и на телефоне в Chrome): выберите папку или, например, Диск и имя файла. Если браузер такого окна не даёт, откроется системное «Поделиться», а если и его нет, файл скачается в «Загрузки». Если закрыть окно, ничего не сохранится.</li>
-<li><b>Экспорт в файл</b> — файл со всей базой (папка «Загрузки»), <b>Импорт из файла</b> — загрузка: «Добавить к текущим» или «Заменить все данные». Перед заменой программа сохраняет резервную копию, её можно восстановить в «Ещё» → «Синхронизация, копии и данные».</li>
+<li><b>Экспорт в файл</b> — файл со всей базой (папка «Загрузки»), <b>Импорт из файла</b> — загрузка: «Добавить к текущим» или «Заменить все данные». Перед заменой программа сохраняет резервную копию, её можно восстановить в меню ☰ → «Настройки» → «Копии». Экспорт и импорт — меню ☰ → «Данные».</li>
 <li><b>Автоматические копии</b> — по расписанию (не чаще раза в час, раз в день, раз в неделю), хранится заданное число последних.</li>
 <li>Напоминание об экспорте можно включить или выключить там же.</li>
 </ul>
 
 <h4>Синхронизация телефон ↔ ПК через GitHub</h4>
-<p>Кнопка ⟳ или «Ещё» → «Синхронизировать». Подключение (репозиторий и токен) настраивается в «Ещё» → «Синхронизация, копии и данные». Первую синхронизацию делайте на устройстве, где больше данных. Правки в обе стороны объединяются; если одну запись изменили на обоих устройствах, остаётся более новая версия, а другая сохраняется рядом с пометкой «(другая версия)».</p>
+<p>Кнопка ⟳ или меню ☰ → «Данные» → «Синхронизировать». Подключение (репозиторий и токен) настраивается в «Настройки» → «Синхронизация». Первую синхронизацию делайте на устройстве, где больше данных. Правки в обе стороны объединяются; если одну запись изменили на обоих устройствах, остаётся более новая версия, а другая сохраняется рядом с пометкой «(другая версия)».</p>
 
 <h4>Защита входа</h4>
-<p>«Ещё» → «Защита входа»: ПИН-код (цифры) или пароль при открытии программы, по желанию с биометрией. Программа блокируется при бездействии и при сворачивании; «Заблокировать сейчас» в меню блокирует сразу. Пароль восстановить нельзя (можно только стереть все данные программы), поэтому держите свежий экспорт.</p>
+<p>Меню ☰ → «Настройки» → «Защита входа»: ПИН-код (цифры) или пароль при открытии программы, по желанию с биометрией. Программа блокируется при бездействии и при сворачивании; «Заблокировать» в меню блокирует сразу. Пароль восстановить нельзя (можно только стереть все данные программы), поэтому держите свежий экспорт.</p>
 
 <h4>Мини-окно поверх всех окон (Chrome на ПК)</h4>
 <ul>
 <li>Кнопка в шапке (значок окошка) или <kbd>Ctrl+M</kbd> (<kbd>Ctrl+Ь</kbd>) — весь интерфейс переходит в маленькое окно поверх всех программ; в основном окне остаётся надпись и кнопка «Вернуть сюда». Закрытие мини-окна возвращает всё обратно, данные не теряются.</li>
-<li>Размеры: кнопка со стрелками или <kbd>Ctrl+↓</kbd> (меньше) / <kbd>Ctrl+↑</kbd> (больше). Режимы: крупное, обычное, компактное (в нём список без описаний и поиск по всем вкладкам). Размеры и набор режимов — меню ☰ → «Оформление и размеры» → «Мини-окно поверх всех окон». Мышью границы тянуть можно, кнопка размера возвращает точный размер.</li>
+<li>Размеры: кнопка со стрелками или <kbd>Ctrl+↓</kbd> (меньше) / <kbd>Ctrl+↑</kbd> (больше). Режимы: крупное, обычное, компактное (в нём список без описаний и поиск по всем вкладкам). Размеры и набор режимов — меню ☰ → «Настройки» → «Мини-окно». Мышью границы тянуть можно, кнопка размера возвращает точный размер.</li>
 <li>Кнопка «Свернуть в полоску» оставляет только шапку (мини-окно не закрывается); повторное нажатие возвращает прежний размер.</li>
 <li>В мини-окне нет кнопки порядка и перетаскивания. Если окно не открылось, программа покажет ответ браузера и возможные причины.</li>
 </ul>
@@ -4229,10 +4258,10 @@ if(storageFailed)renderBanner();
 <h4>Скрытое</h4>
 <p>Вкладку, группу, подгруппу или запись можно скрыть: в их меню пункт «Скрыть…» (у вкладок — кнопка 👁 в «Вкладки»). Два уровня:</p>
 <ul>
-<li><b>Без пароля</b> — пропадает из списков, поиска и мини-окна. Возвращается через главное меню → «Ещё» → «Показать скрытые» (или Ctrl+Shift+H, или долгое нажатие на название вверху).</li>
-<li><b>Под пароль</b> — то же, но хранится зашифрованным (AES-GCM-256, ключ из пароля, 150000 итераций). Показать можно только по паролю. После 5 неверных попыток вход закрывается на 30 секунд. <b>Пароль восстановить нельзя.</b> Если забыли — «Оформление и размеры» → «Скрытое» → «Удалить хранилище под паролем» (скрытое пропадёт).</li>
+<li><b>Без пароля</b> — пропадает из списков, поиска и мини-окна. Возвращается через меню ☰ → «Показать скрытое» (или Ctrl+Shift+H, или долгое нажатие на название вверху).</li>
+<li><b>Под пароль</b> — то же, но хранится зашифрованным (AES-GCM-256, ключ из пароля, 150000 итераций). Показать можно только по паролю. После 5 неверных попыток вход закрывается на 30 секунд. <b>Пароль восстановить нельзя.</b> Если забыли — «Настройки» → «Скрытое» → «Удалить хранилище под паролем» (скрытое пропадёт).</li>
 </ul>
-<p>Пункт «Показать скрытые» (в «Ещё») один на оба уровня. Сначала открывается скрытое без пароля, затем спрашивается пароль: с верным паролем видно оба уровня, кнопка «Только без пароля» оставляет скрытое под паролем спрятанным. Если скрытого под паролем нет, пароль не спрашивается. Настройки — «Оформление и размеры» → «Скрытое»: показывать ли уведомления о скрытом, плашку «Показано скрытое» и пункт «Показать скрытые» в меню (без пункта скрытое открывается по Ctrl+Shift+H или долгим нажатием на название приложения), прятать снова автоматически или только вручную, показывать ли уведомления о скрытом и плашку «Показано скрытое», разрешённые уровни, смена пароля, удаление хранилища.</p>
+<p>Пункт «Показать скрытое» один на оба уровня. Сначала открывается скрытое без пароля, затем спрашивается пароль: с верным паролем видно оба уровня, кнопка «Только без пароля» оставляет скрытое под паролем спрятанным. Если скрытого под паролем нет, пароль не спрашивается. Настройки — меню ☰ → «Настройки» → «Скрытое»: показывать ли уведомления о скрытом, плашку «Показано скрытое» и пункт «Показать скрытые» в меню (без пункта скрытое открывается по Ctrl+Shift+H или долгим нажатием на название приложения), прятать снова автоматически или только вручную, показывать ли уведомления о скрытом и плашку «Показано скрытое», разрешённые уровни, смена пароля, удаление хранилища.</p>
 <p>Скрытый узел скрывает всё внутри: скрытая вкладка — все её группы и записи. Показанное отмечено 👁 и рамкой, вверху плашка «Показано скрытое». «Скрыть снова» прячет всё обратно; в режиме «Автоматически» это происходит и само при сворачивании, блокировке и бездействии. Чтобы снять скрытие насовсем, покажите узел и выберите «Убрать скрытие». Вкладку «Входящие» скрыть нельзя.</p>
 <p>Экспорт и копии содержат скрытое: без пароля — открытым текстом с пометкой, под паролем — только шифртекстом. «Добавить к текущим» скрытое из файла не переносит, «Заменить все данные» восстанавливает хранилище. Синхронизация: скрытое без пароля уходит в облако с пометкой; скрытое под паролем в облако не уходит, поэтому скрытие под пароль убирает запись из облака и с других устройств.</p>
 
@@ -4240,7 +4269,7 @@ if(storageFailed)renderBanner();
 <p>Системная «Назад» закрывает верхнее открытое окно (форму, диалог, список), а не выходит из приложения. Если в окне есть несохранённые изменения, спросит, закрыть ли без сохранения. С главного экрана «Назад» уходит из приложения (в лаунчере — к плиткам). Окна, открытые само́й программой без вашего нажатия (например, итог синхронизации), эту кнопку не перехватывают.</p>
 
 <h4>Обновление программы</h4>
-<p>Новая версия ждёт вашего решения: внизу появится «Доступна новая версия — Обновить». Вручную — «Ещё» → «Проверить обновление». Данные при обновлении не затрагиваются. Номер версии указан внизу меню.</p>
+<p>Новая версия ждёт вашего решения: внизу появится «Доступна новая версия — Обновить». Вручную — меню ☰ → «Настройки» → «Обновления». Данные при обновлении не затрагиваются. Версия и дата указаны внизу меню.</p>
 </template>
 </body>
 </html>
