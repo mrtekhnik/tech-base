@@ -504,7 +504,7 @@ body.m-compact .card{padding-top:6px;padding-bottom:6px}
 <script>
 'use strict';
 /* ===== Константы и состояние ===== */
-const APP_VERSION='1.98',APP_DATE='23.12.2026';
+const APP_VERSION='1.99',APP_DATE='23.12.2026';
 const KEY='techbase_v1', BKEY='techbase_v1_backup', AKEY='techbase_v1_auto';
 const DEF_TABS=['Windows','SolidWorks','Excel','AutoCAD','Inventor','Chrome','Компьютер / ноутбук','Оргтехника'];
 const FIELDS=[['title','Название'],['hotkey','Горячая клавиша'],['command','Команда'],['desc','Описание'],['steps','Инструкция'],['note','Примечание']];
@@ -2545,6 +2545,17 @@ function openForm(id,ctx){
     if(!txt)return;
     const w=wrapKeysInText(txt);
     if(w!==txt){ev.preventDefault();insertAt(t,w)}
+  }));
+  /* маркер списка: Enter в строке «- текст» начинает следующую строку с того же маркера; Enter в пустом «- » убирает маркер.
+     beforeinput, а не keydown: на Android клавиатура часто не шлёт нормальный keydown для Enter */
+  $$('textarea[data-f=desc],textarea[data-f=steps],textarea[data-f=note]',body).forEach(t=>t.addEventListener('beforeinput',ev=>{
+    if(ev.inputType!=='insertLineBreak'||t.selectionStart!==t.selectionEnd)return;
+    const p=t.selectionStart,v=t.value,ls=v.lastIndexOf('\n',p-1)+1,m=/^([ \t]*[-–—•])[ \t]+/.exec(v.slice(ls,p));
+    if(!m)return;
+    ev.preventDefault();
+    if(!v.slice(ls,p).slice(m[0].length).trim()&&!v.slice(p).split('\n')[0].trim()){   /* пустой маркер: убрать */
+      t.setSelectionRange(ls,p);insertAt(t,'');return}
+    insertAt(t,'\n'+m[1]+' ');
   }));
   /* история изменений текстовых полей: отмена и повтор (до 100 шагов) */
   const TF=['title','command','desc','steps','note'],MAXH=100;
