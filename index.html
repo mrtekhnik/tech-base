@@ -504,7 +504,7 @@ body.m-compact .card{padding-top:6px;padding-bottom:6px}
 <script>
 'use strict';
 /* ===== Константы и состояние ===== */
-const APP_VERSION='1.99',APP_DATE='23.12.2026';
+const APP_VERSION='2.00',APP_DATE='23.12.2026';
 const KEY='techbase_v1', BKEY='techbase_v1_backup', AKEY='techbase_v1_auto';
 const DEF_TABS=['Windows','SolidWorks','Excel','AutoCAD','Inventor','Chrome','Компьютер / ноутбук','Оргтехника'];
 const FIELDS=[['title','Название'],['hotkey','Горячая клавиша'],['command','Команда'],['desc','Описание'],['steps','Инструкция'],['note','Примечание']];
@@ -881,11 +881,14 @@ function hideToast(){$('#toast').style.display='none'}
    Каждое открытое окно (лист или диалог) ставит запись в историю, но только в ответ на касание или клавишу.
    «Назад» закрывает верхнее окно; кнопки закрытия сами возвращают историю на шаг назад. Записи-«пола» нет:
    с главного экрана «Назад» уходит из приложения (в лаунчере - к плиткам) с первого нажатия. */
-let hForce=0,hDepth=0,hTouch=0,hQ=0,hSched=false,hBusy=0,hSpare=0;
+let hClaim=0,ghosts=[],hDepth=0,hTouch=0,hQ=0,hSched=false,hBusy=0,hSpare=0;
 ['pointerdown','touchstart','keydown','click'].forEach(t=>document.addEventListener(t,()=>{hTouch=Date.now()},true));
 const hOk=()=>DOC===document&&Date.now()-hTouch<2500;
-function hPush(api){if(hQ>0&&hDepth>0){hQ--;api._h=true;return}   /* окно закрыли и сразу открыли другое: берём освободившуюся запись, а не ставим новую */
-  if(!(hForce&&DOC===document)&&!hOk())return;try{history.pushState({th:1,d:hDepth+1},'');hDepth++;api._h=true}catch(e){}}
+/* Подменю: запись родителя остаётся в истории («призрак» в ghosts), подменю ставит свою запись поверх.
+   «Назад» снимает только запись подменю, родитель открывается на своей старой записи (hClaim) — pushState в ответ на «Назад» не нужен. */
+function hPush(api){if(hClaim){hClaim=0;api._h=true;return}
+  if(hQ>0&&hDepth>0){hQ--;api._h=true;return}   /* окно закрыли и сразу открыли другое: берём освободившуюся запись, а не ставим новую */
+  if(!hOk())return;try{history.pushState({th:1,d:hDepth+1},'');hDepth++;api._h=true}catch(e){}}
 function hGo(n){
   hQ+=n;
   if(!hSched){hSched=true;queueMicrotask(()=>{const k=Math.min(hQ,hDepth);hQ=0;hSched=false;if(k>0)try{history.go(-k)}catch(e){}})}
@@ -899,8 +902,13 @@ window.addEventListener('popstate',async e=>{
   hDepth=e.state&&e.state.th?e.state.d:0;
   if(!stack.length&&hDepth>0&&!hBusy){try{history.back()}catch(x){}return}   /* лишние записи от прошлого сеанса пропускаем */
   const hs=()=>stack.filter(x=>x._h);
-  while(hs().length>hDepth){
-    const it=hs().pop();it._h=false;
+  while(hs().length+ghosts.length>hDepth){
+    const it=hs().pop();
+    if(!it){ghosts.length=0;break}
+    if(it._sub&&ghosts.length){   /* шаг назад из подменю: запись подменю уже снята, родитель встаёт на свою */
+      it._h=false;const g=ghosts.pop();it.close(true);hClaim=1;try{g()}catch(x){}finally{hClaim=0}
+      continue}
+    it._h=false;
     hBusy++;try{await it.esc()}catch(x){}finally{hBusy--}
     if(stack.includes(it)){
       it._h=true;
@@ -912,7 +920,10 @@ window.addEventListener('popstate',async e=>{
 });
 try{if(history.state&&history.state.th)history.replaceState(null,'')}catch(e){}
 let pendBack=null;   /* куда ведёт стрелка «назад» у следующего окна; ставится из меню */
-function goSub(back,fn){pendBack=back;try{fn()}finally{pendBack=null}}
+function goSub(back,fn){pendBack=back;try{fn()}finally{
+  if(pendBack){pendBack=null;if(ghosts.length){ghosts.pop();hGo(1)}}}}   /* окно не открылось — вернуть запись родителя */
+/* закрыть родителя, оставив его запись в истории (под подменю) */
+function closeKeep(sh,opener){if(sh._h){ghosts.push(opener);sh.close(true)}else sh.close()}
 function sheet({title,body,foot,guard,noHead,cls}){
   const bkFn=pendBack;pendBack=null;
   const ov=DOC.createElement('div');ov.className='ov';
@@ -938,11 +949,17 @@ function sheet({title,body,foot,guard,noHead,cls}){
    setTimeout(q,50);setTimeout(q,400);
    up.onclick=()=>bd.scrollTo({top:0,behavior:'smooth'});dn.onclick=()=>bd.scrollTo({top:bd.scrollHeight,behavior:'smooth'});}
   const api={el:ov,body:bd,foot:ft,
-    close(){ov.remove();stack=stack.filter(x=>x!==api);lockSync();hRel(api)},
+    close(keep){ov.remove();stack=stack.filter(x=>x!==api);lockSync();
+      if(keep){api._h=false;return}   /* история уже учтена вызывающим */
+      hRel(api);
+      if(api._sub&&ghosts.length){const n=ghosts.length;ghosts.length=0;hGo(n)}},   /* закрыть всё: снять и записи родителей */
     async tryClose(){if(guard&&!(await guard()))return;api.close()},
     setTitle(t){if($('h3',ov))$('h3',ov).textContent=t}};
   /* окно из меню: Esc и системная «Назад» — на шаг назад (в родительское окно); ✕, «Закрыть» и касание мимо окна закрывают всё */
-  api.esc=bkFn&&!noHead?async()=>{if(guard&&!(await guard()))return;api.close();hForce=1;try{bkFn()}finally{hForce=0}}:()=>api.tryClose();
+  api._sub=!!bkFn&&!noHead&&ghosts.length>0;
+  api.esc=bkFn&&!noHead?async()=>{
+      if(api._sub&&api._h&&!guard){try{history.back()}catch(e){}return}   /* дальше всё делает popstate */
+      if(guard&&!(await guard()))return;api.close();bkFn()}:()=>api.tryClose();
   api.back=api.esc;
   ov.addEventListener('mousedown',e=>{if(e.target===ov)api.tryClose()});
   $('[data-x]',ov).onclick=()=>api.tryClose();
@@ -2853,13 +2870,12 @@ function openMenu(){
     '<div class="ver">Записей: '+S.entries.filter(e=>e.status==='active').length+(S.entries.some(e=>e.status==='archive')?' (ещё '+S.entries.filter(e=>e.status==='archive').length+' в архиве)':'')+'<br>Версия '+APP_VERSION+' от '+APP_DATE+'<br>Последний экспорт: '+(S.settings.lastExport?fmt(S.settings.lastExport):'—')+'<br>Последний импорт: '+(S.settings.lastImport?fmt(S.settings.lastImport):'—')+'<br>Синхронизация: '+(!syncCfg()?'не настроена':syncSt().lastSync?fmt(syncSt().lastSync):'ещё не было')+'<span class="cr">© 2026 Сергей Добычин. Все права защищены.</span></div>';
   const sh=sheet({title:'Меню',body:el});
   el.addEventListener('click',e=>{
-    const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;sh.close();
-    if(m==='settings')goSub(openMenu,openSettingsMenu);
-    else if(m==='data')goSub(openMenu,openData);
-    else if(m==='sel')enterSel();
+    const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;
+    if(m==='settings'||m==='data'||m==='help'){closeKeep(sh,openMenu);goSub(openMenu,m==='settings'?openSettingsMenu:m==='data'?openData:openHelp);return}
+    sh.close();
+    if(m==='sel')enterSel();
     else if(m==='gnew'){view='tab';reorder=false;render();newGroup(null)}
     else if(m==='trash'){view='trash';reorder=false;render();WIN.scrollTo(0,0)}
-    else if(m==='help')goSub(openMenu,openHelp);
     else if(m==='hshow')hidShowAll();
     else if(m==='hhide')hidHide();
     else if(m==='lockNow')lkLockNow();
@@ -2873,8 +2889,10 @@ function openData(){
   el.innerHTML=B('sync','Синхронизировать',!syncCfg()?'не настроена':syncSt().lastSync?fmt(syncSt().lastSync):'ещё не было')+B('dups','Дубли клавиш')+B('text','Экспорт в текст')+'<div class="msep"></div>'+B('export','Экспорт в файл',null,'mhl')+B('import','Импорт из файла');
   const sh=sheet({title:'Данные',body:el});
   el.addEventListener('click',e=>{
-    const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;sh.close();
-    if(m==='sync')syncNow();else if(m==='dups')goSub(openData,openDups);else if(m==='text')doTextExport();
+    const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;
+    if(m==='dups'){closeKeep(sh,openData);goSub(openData,openDups);return}
+    sh.close();
+    if(m==='sync')syncNow();else if(m==='text')doTextExport();
     else if(m==='export')exportFile();else if(m==='import')doImport();
   });
 }
@@ -2886,11 +2904,12 @@ function openSettingsMenu(){
   el.innerHTML=B('tabs','Вкладки')+B('look','Оформление')+B('edit','Редактор')+(miniOk()?B('mini','Мини-окно'):'')+B('hid','Скрытое')+B('lock','Защита входа',lkRec()?'включена':'')+B('sync','Синхронизация')+B('copies','Копии')+B('upd','Обновления',APP_VERSION);
   const sh=sheet({title:'Настройки',body:el});
   el.addEventListener('click',e=>{
-    const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;sh.close();
-    const go=f=>goSub(openSettingsMenu,f);
+    const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;
+    const go=f=>{closeKeep(sh,openSettingsMenu);goSub(openSettingsMenu,f)};
+    if(m==='upd'){sh.close();checkUpdate();return}
     if(m==='tabs')go(()=>openTabs());else if(m==='look')go(()=>openLookMenu());else if(m==='edit')go(()=>openLookMenu(null,'edit'));
     else if(m==='mini')go(()=>openLookMenu(null,'mini'));else if(m==='hid')go(()=>openLookMenu(null,'hid'));
-    else if(m==='lock')go(()=>openLock());else if(m==='sync')go(()=>openSyncSettings());else if(m==='copies')go(()=>openSettings());else if(m==='upd')checkUpdate();
+    else if(m==='lock')go(()=>openLock());else if(m==='sync')go(()=>openSyncSettings());else if(m==='copies')go(()=>openSettings());
   });
 }
 function openSyncSettings(){
