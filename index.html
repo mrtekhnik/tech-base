@@ -504,7 +504,7 @@ body.m-compact .card{padding-top:6px;padding-bottom:6px}
 <script>
 'use strict';
 /* ===== Константы и состояние ===== */
-const APP_VERSION='2.00',APP_DATE='23.12.2026';
+const APP_VERSION='2.01',APP_DATE='23.12.2026';
 const KEY='techbase_v1', BKEY='techbase_v1_backup', AKEY='techbase_v1_auto';
 const DEF_TABS=['Windows','SolidWorks','Excel','AutoCAD','Inventor','Chrome','Компьютер / ноутбук','Оргтехника'];
 const FIELDS=[['title','Название'],['hotkey','Горячая клавиша'],['command','Команда'],['desc','Описание'],['steps','Инструкция'],['note','Примечание']];
@@ -969,7 +969,23 @@ function sheet({title,body,foot,guard,noHead,cls}){
     $('.sh-head',ov).insertBefore(b,$('h3',ov))}
   stack.push(api);hPush(api);$('#modalRoot').append(ov);lockSync();return api;
 }
-function lockSync(){DOC.documentElement.classList.toggle('lock',stack.length>0)}
+function lockSync(){DOC.documentElement.classList.toggle('lock',stack.some(x=>x.el))}
+/* Корзина — не окно, а вид главного экрана, но в истории ведёт себя как подменю меню:
+   своя запись, «Назад»/Esc — в меню, уход из корзины (вкладка и т. п.) снимает записи */
+let trashApi=null;
+function enterTrash(){
+  const prev=view;view='trash';reorder=false;render();WIN.scrollTo(0,0);
+  const api={el:null,_view:true,_sub:ghosts.length>0,
+    close(keep,silent){if(trashApi!==api)return;trashApi=null;stack=stack.filter(x=>x!==api);
+      if(!silent){view=prev==='trash'?'tab':prev;reorder=false;render()}
+      if(keep){api._h=false;return}
+      hRel(api);
+      if(api._sub&&ghosts.length){const n=ghosts.length;ghosts.length=0;hGo(n)}},
+    esc(){if(api._sub&&api._h){try{history.back()}catch(e){}return}
+      api.close();openMenu()}};
+  trashApi=api;stack.push(api);hPush(api);
+}
+function syncTrash(){if(trashApi&&view!=='trash')trashApi.close(false,true)}
 function dlg({title,text,html,node,buttons,noFocus,cls}){
   return new Promise(res=>{
     const ov=DOC.createElement('div');ov.className='ov center';
@@ -1165,7 +1181,7 @@ function cardHTML(e,o={}){
   else if(e.status==='active')h+='<button class="star'+(e.fav?' on':'')+'" data-a="fav" aria-label="Закрепить наверху" title="Закрепить наверху вкладки или группы">'+(e.fav?'★':'☆')+'</button><button class="dots" data-a="menu" aria-label="Действия с записью">⋯</button>';
   return h+'</article>';
 }
-function render(){
+function render(){syncTrash();
   if(!tagsOn()&&tagF.size)tagF=new Set();
   if(selMode&&selCtx!==view+':'+curTab){selMode=false;sel.clear()}
   if(selMode)[...sel].forEach(id=>{if(!get(id))sel.delete(id)});
@@ -1789,7 +1805,7 @@ $('#banner').addEventListener('click',e=>{
   if(b.dataset.b==='export')exportFile();
   else{S.settings.snoozeUntil=Date.now()+3*DAY;save();renderBanner()}
 });
-onWin('scroll',()=>{$('#top').style.display=(WIN.scrollY>400&&!stack.length)?'block':'none'},{passive:true});
+onWin('scroll',()=>{$('#top').style.display=(WIN.scrollY>400&&!stack.some(x=>x.el))?'block':'none'},{passive:true});
 $('#top').onclick=()=>WIN.scrollTo({top:0,behavior:'smooth'});
 
 $('#main').addEventListener('click',async ev=>{
@@ -2872,10 +2888,11 @@ function openMenu(){
   el.addEventListener('click',e=>{
     const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;
     if(m==='settings'||m==='data'||m==='help'){closeKeep(sh,openMenu);goSub(openMenu,m==='settings'?openSettingsMenu:m==='data'?openData:openHelp);return}
+    if(m==='trash'){closeKeep(sh,openMenu);enterTrash();return}
     sh.close();
     if(m==='sel')enterSel();
     else if(m==='gnew'){view='tab';reorder=false;render();newGroup(null)}
-    else if(m==='trash'){view='trash';reorder=false;render();WIN.scrollTo(0,0)}
+    else if(m==='trash'){enterTrash()}
     else if(m==='hshow')hidShowAll();
     else if(m==='hhide')hidHide();
     else if(m==='lockNow')lkLockNow();
