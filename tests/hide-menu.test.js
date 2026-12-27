@@ -1,0 +1,23 @@
+let bad=0;const ok=(n,c)=>{console.log((c?'PASS ':'FAIL ')+n);if(!c)bad++};
+const BASE=process.env.BASE||'http://localhost:8910';
+const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch();const p=await (await b.newContext()).newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));
+await p.goto(''+BASE+'/index.html');await p.evaluate(()=>localStorage.clear());await p.reload();await p.waitForTimeout(400);
+await p.evaluate(()=>{S.entries.push({id:'e1',tabId:S.tabs[0].id,groupId:null,title:'ЗАП',status:'active',blocks:[],o:1,keys:'',cmd:'',desc:''});save();render()});
+await p.evaluate(()=>entryMenu('e1'));
+ok('entry menu: «Скрыть…»',await p.evaluate(()=>document.querySelector('#modalRoot').textContent.includes('Скрыть…')));
+await p.keyboard.press('Escape');
+await p.evaluate(()=>hidSetFlag('e','e1',1));
+await p.evaluate(()=>document.querySelector('#btnMenu,[data-act=menu]')&&0);
+await p.evaluate(()=>openMenu());
+ok('main menu: «Показать скрытое»',await p.evaluate(()=>document.querySelector('#modalRoot').textContent.includes('Показать скрытое')));
+await p.keyboard.press('Escape');
+await p.keyboard.press('Control+Shift+H');await p.waitForTimeout(200);
+ok('hotkey shows hidden',(await p.evaluate(()=>hshown))===1);ok('banner',await p.evaluate(()=>document.querySelector('#banner').textContent.includes('Показано скрытое')));ok('card visible',await p.evaluate(()=>!!document.querySelector('.card.hidn')));
+// undo leak: act while shown, hide, undo
+await p.evaluate(()=>act(()=>{S.entries.find(e=>e.id==='e1').title='X'},'ok'));
+await p.evaluate(()=>hidHide());
+await p.evaluate(()=>{const t=document.querySelector('.toast button, #toast button');t&&t.click()});
+ok('after undo e1 not leaked',!(await p.evaluate(()=>S.entries.some(e=>e.id==='e1'))));
+await p.evaluate(()=>{const sn=JSON.stringify(S);});
+ok('no page errors',!errs.length);await b.close();process.exit(bad?1:0)})();

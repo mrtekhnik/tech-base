@@ -1,0 +1,22 @@
+const BASE=process.env.BASE||'http://localhost:8910';
+const {chromium}=require('playwright');
+let bad=0;const ok=(n,c,x)=>{console.log((c?'PASS ':'FAIL ')+n+(c?'':'  '+JSON.stringify(x)));if(!c)bad++};
+(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:500,height:800}});const errs=[];p.on('pageerror',e=>errs.push(e.message));
+await p.addInitScript(()=>{window.__push=0;window.__pop=0;const op=history.pushState.bind(history);addEventListener('popstate',()=>{window.__pop=Date.now()},true);
+ history.pushState=function(...a){if(Date.now()-window.__pop<600)window.__push++;return op(...a)}});
+await p.goto(''+BASE+'/host.html');await p.waitForTimeout(900);
+const F=()=>p.frames().find(f=>f.url().includes('index.html'));const W=ms=>p.waitForTimeout(ms);
+const st=()=>F().evaluate(()=>({t:[...document.querySelectorAll('#modalRoot .sh-head h3')].map(h=>h.textContent).join('/'),d:hDepth,g:ghosts.length}));
+const click=async sel=>{const r=await F().evaluate(s=>{const e=document.querySelector(s);if(!e)return null;const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]},sel);const fr=await p.evaluate(()=>{const r=document.getElementById('f').getBoundingClientRect();return [r.x,r.y]});await p.mouse.click(fr[0]+r[0],fr[1]+r[1]);await W(450)};
+const back=async()=>{await p.evaluate(()=>history.back());await W(600)};
+await p.mouse.click(200,300);await F().evaluate(()=>openMenu());await W(300);
+await click('#modalRoot [data-m=settings]');await click('#modalRoot [data-m=look]');let s=await st();ok('framed look depth3',s.t==='Оформление'&&s.d===3&&s.g===2,s);
+await back();s=await st();ok('framed back -> Настройки',s.t==='Настройки'&&s.d===2,s);
+await back();s=await st();ok('framed back -> Меню',s.t==='Меню'&&s.d===1,s);
+await back();s=await st();ok('framed back -> closed',s.t===''&&s.d===0,s);ok('host still on host.html',p.url().includes('host.html'),p.url());
+await F().evaluate(()=>openMenu());await W(250);await click('#modalRoot [data-m=data]');await click('#modalRoot [data-m=dups]');await back();s=await st();ok('framed dups back -> Данные',s.t==='Данные'&&s.d===2,s);
+await click('#modalRoot [data-x]');await W(600);s=await st();ok('framed ✕ closes all',s.t===''&&s.d===0&&s.g===0,s);ok('host still on host.html (2)',p.url().includes('host.html'),p.url());
+await F().evaluate(()=>openMenu());await W(250);await click('#modalRoot [data-m=trash]');s=await st();ok('framed trash depth2',s.d===2&&s.g===1,s);
+await back();s=await st();ok('framed trash Back -> Меню',s.t==='Меню'&&s.d===1,s);await back();s=await st();ok('framed trash Back -> closed',s.t===''&&s.d===0&&p.url().includes('host.html'),s);
+ok('no pushState during popstate',(await p.evaluate(()=>window.__push))===0&&(await F().evaluate(()=>window.__push))===0);ok('no errors',!errs.length,errs);
+await b.close();process.exit(bad?1:0)})()

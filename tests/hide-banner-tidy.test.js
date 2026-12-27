@@ -1,0 +1,18 @@
+const BASE=process.env.BASE||'http://localhost:8910';
+const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch();const p=await (await b.newContext()).newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));
+const ok=(n,v)=>console.log((v?'PASS ':'FAIL ')+n);
+await p.goto(''+BASE+'/index.html');await p.evaluate(()=>localStorage.clear());await p.reload();await p.waitForTimeout(400);
+await p.evaluate(()=>{const t=S.tabs[0].id;S.entries.push({id:'a',tabId:t,groupId:null,title:'A',status:'active',blocks:[],o:1,keys:'',cmd:'',desc:''},{id:'b',tabId:t,groupId:null,title:'B',status:'active',blocks:[],o:1,keys:'',cmd:'',desc:''});save();
+ hidPwDlg=async()=>'secret99';setInterval(()=>{const x=document.querySelector('#modalRoot .pri');if(x)x.click()},100)});
+await p.evaluate(()=>hidSetFlag('e','a',1));await p.evaluate(()=>hidSetFlag('e','b',2));
+await p.evaluate(()=>hidShowAll());
+ok('shown 2 banner',await p.evaluate(()=>hshown===2&&document.querySelector('#banner').textContent.includes('Скрыть снова')));
+await p.evaluate(()=>hidSetFlag('e','b',0));
+ok('after unflag b: level 1, banner still',await p.evaluate(()=>hshown===1&&document.querySelector('#banner').textContent.includes('Скрыть снова')));
+await p.evaluate(()=>hidSetFlag('e','a',0));
+ok('after unflag all: no banner',await p.evaluate(()=>hshown===0&&!document.querySelector('#banner').textContent.includes('Скрыть снова')));
+ok('entries stay',await p.evaluate(()=>S.entries.length===2));
+await p.reload();await p.waitForTimeout(300);
+ok('after reload still 2 and no banner',await p.evaluate(()=>S.entries.length===2&&hshown===0));
+console.log(errs);await b.close()})();
