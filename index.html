@@ -275,6 +275,12 @@ body.nofab:not(.selon) #top{bottom:16px}
 .ver{margin-top:14px;font-size:.8rem;color:var(--mut)}
 .ver .cr{display:block;margin-top:8px}
 .menu .msep{height:10px}
+#banner .bn.rem{flex-direction:column;align-items:stretch;gap:0;padding:4px 8px 4px 12px}
+.rrow{display:flex;align-items:center;gap:10px;padding:5px 0}.rrow+.rrow{border-top:1px solid var(--line)}
+.rbell{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.rt{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25;text-align:left;background:none;border:0;color:inherit;font:inherit;padding:0;cursor:pointer}
+.rt b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rt small{color:var(--mut)}
+.rrow.od .rt small{color:var(--danger)}.rmore{align-self:flex-start}
 .sh-head .sh-back{margin:0 -4px 0 -10px}
 .sh-back svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .menu .mi{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;margin:0 6px 0 0}
@@ -504,7 +510,7 @@ body.m-compact .card{padding-top:6px;padding-bottom:6px}
 <script>
 'use strict';
 /* ===== Константы и состояние ===== */
-const APP_VERSION='2.01',APP_DATE='23.12.2026';
+const APP_VERSION='2.02',APP_DATE='31.12.2026';
 const KEY='techbase_v1', BKEY='techbase_v1_backup', AKEY='techbase_v1_auto';
 const DEF_TABS=['Windows','SolidWorks','Excel','AutoCAD','Inventor','Chrome','Компьютер / ноутбук','Оргтехника'];
 const FIELDS=[['title','Название'],['hotkey','Горячая клавиша'],['command','Команда'],['desc','Описание'],['steps','Инструкция'],['note','Примечание']];
@@ -526,6 +532,61 @@ const reEsc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const uid=()=>'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const norm=s=>String(s||'').toLowerCase().replace(/ё/g,'е');
 const pl=(n,f)=>{const a=Math.abs(n)%100,b=a%10;return f[(a>10&&a<20)?2:b>1&&b<5?1:b===1?0:2]};
+/* ===== Напоминания у записей =====
+   У записи может быть rem={d:'ГГГГ-ММ-ДД',n:дней}: срок и «за сколько дней начать напоминать» (0 — в день срока).
+   Наверху экрана полоса с теми, кому пора; в Telegram они уходят файлом reminders/tech-base.json (договор — FORMAT.md в bot-reminders). */
+const todayL=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const dayNum=s=>{const [y,m,d]=s.split('-').map(Number);return Math.round(Date.UTC(y,m-1,d)/86400000)};
+const addDays=(s,n)=>new Date((dayNum(s)+n)*86400000).toISOString().slice(0,10);
+const dmy=s=>s.split('-').reverse().join('.');
+function remClean(r){
+  if(!r||typeof r!=='object')return null;
+  const d=String(r.d||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||isNaN(Date.parse(d)))return null;
+  let n=Math.round(+r.n);if(!(n>=0&&n<=365))n=7;return {d,n};
+}
+function remWhen(e){
+  const df=dayNum(e.rem.d)-dayNum(todayL());
+  return (df<0?'просрочено на '+(-df)+' '+pl(-df,['день','дня','дней']):df===0?'сегодня':df===1?'завтра':'через '+df+' '+pl(df,['день','дня','дней']))+' · '+dmy(e.rem.d).slice(0,5);
+}
+/* записи, по которым пора напоминать (скрытые не показываем) */
+function remDue(){
+  const f=hidEff(S).e,t=dayNum(todayL());
+  return S.entries.filter(e=>e.rem&&e.status==='active'&&!(f.get(e.id)>0)&&dayNum(e.rem.d)-e.rem.n<=t)
+    .sort((a,b)=>a.rem.d<b.rem.d?-1:a.rem.d>b.rem.d?1:0);
+}
+const REM_PATH='reminders/tech-base.json',REM_SIG='techbase.remsig';
+function remItems(){
+  const f=hidEff(S).e;
+  return S.entries.filter(e=>e.rem&&e.status==='active'&&!(f.get(e.id)>0)).map(e=>({
+    id:'tech-base:'+e.id+':'+e.rem.d,source:'tech-base',title:'Моя техническая база',text:String(titleOf(e)).slice(0,120),
+    due:e.rem.d,remindFrom:addDays(e.rem.d,-e.rem.n),open:'https://mrtekhnik.github.io/apps/?open=tech-base',kind:'task'
+  })).sort((a,b)=>a.id<b.id?-1:1);
+}
+let remT=0,remBusy=false,remNotify=false;
+function remSchedule(){
+  try{
+    const cfg=syncCfg();if(!cfg||!S)return;
+    const items=remItems(),sig=JSON.stringify(items);let last=null;try{last=localStorage.getItem(REM_SIG)}catch(e){}
+    if(sig===last||(last===null&&!items.length))return;   /* без изменений; и пустой файл без нужды не создаём */
+    clearTimeout(remT);remT=setTimeout(remPush,remNotify?600:4000);
+  }catch(e){}
+}
+async function remPush(){
+  if(remBusy){clearTimeout(remT);remT=setTimeout(remPush,2000);return}
+  const cfg=syncCfg();if(!cfg)return;
+  const items=remItems(),sig=JSON.stringify(items);remBusy=true;
+  try{
+    const text=JSON.stringify({version:1,generated:new Date().toISOString(),items},null,2)+'\n';
+    for(let a=0;a<3;a++){
+      const cur=await gh(cfg,'/contents/'+REM_PATH,{allow404:true});
+      try{await gh(cfg,'/contents/'+REM_PATH,{method:'PUT',body:{message:'tech-base: напоминания',content:b64Utf8(text),sha:cur?cur.sha:undefined}});break}
+      catch(e){if((e.status===409||e.status===422)&&a<2)continue;throw e}
+    }
+    try{localStorage.setItem(REM_SIG,sig)}catch(e){}
+    remNotify=false;
+  }catch(e){if(remNotify){remNotify=false;toast('Напоминание не ушло в Telegram: '+syncErrText(e))}}
+  finally{remBusy=false}
+}
 const ymd=()=>new Date().toISOString().slice(0,10);
 const fmt=t=>new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 
@@ -598,6 +659,7 @@ function normalize(d,keep){
       o:typeof e.o==='number'?e.o:idx*10+10,favO:typeof e.favO==='number'?e.favO:null,bundle:e.bundle?String(e.bundle):null,created:+e.created||Date.now(),updated:+e.updated||Date.now(),
       keylist:lst(e.keylist),cmdlist:lst(e.cmdlist),tags:tagsArr(e.tags),opens:+e.opens||0,opened:+e.opened||0,attachments:Array.isArray(e.attachments)?e.attachments:[],meta:e.meta&&typeof e.meta==='object'?e.meta:null,m:+e.m||0,sh:typeof e.sh==='string'?e.sh:'',ord:ordClean(e.ord)};
     FIELDS.forEach(([k])=>o[k]=typeof e[k]==='string'?e[k]:'');
+    {const r=remClean(e.rem);if(r)o.rem=r}
     return o;
   });
   [['tabs'],['groups'],['entries']].forEach(([k])=>s[k].forEach((x,i)=>{const h=d[k][i].hid;if(h===1||h===2)x.hid=h}));
@@ -614,6 +676,7 @@ function load(){
 }
 function save(){
   try{stampAll()}catch(e){}
+  setTimeout(remSchedule,0);
   try{
     const sp=hidSplit(S);
     if(hCount(sp.p2)&&!hkey){for(const k of K3){sp.vis[k]=sp.vis[k].concat(sp.p2[k])}sp.p2=hEmpty()}   /* нет ключа - не теряем, оставляем в видимом */
@@ -1229,6 +1292,8 @@ function renderBanner(){
   if(st.remind&&S.entries.length&&Date.now()>(st.snoozeUntil||0)&&Date.now()-base>14*DAY){
     h+='<div class="bn"><span>'+(st.lastExport?'Последний экспорт был более 14 дней назад. ':'Экспорт ещё не делался. ')+'Рекомендуется сохранить резервную копию.</span><button class="btn sm pri" data-b="export">Экспортировать сейчас</button><button class="btn sm" data-b="snooze">Напомнить позже</button></div>';
   }
+  {const rd=remDue();if(rd.length){const all=!!S.settings.remAll,vis=all||rd.length<=3?rd:rd.slice(0,3);
+    h='<div class="bn rem">'+vis.map(e=>'<div class="rrow'+(dayNum(e.rem.d)<dayNum(todayL())?' od':'')+'"><svg class="rbell" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21a2 2 0 0 0 4 0"/></svg><button type="button" class="rt" data-b="remopen" data-id="'+esc(e.id)+'"><b>'+esc(titleOf(e))+'</b><small>'+remWhen(e)+'</small></button><button class="btn sm" data-b="remdone" data-id="'+esc(e.id)+'">Готово</button></div>').join('')+(rd.length>3?'<button type="button" class="btn lnk rmore" data-b="remmore">'+(all?'Свернуть':'Ещё '+(rd.length-3))+'</button>':'')+'</div>'+h}}
   if(hshown&&hidCfg().bar)h='<div class="bn hid"><span>👁 Показано скрытое'+(hshown===2?' (в том числе под паролем)':'')+'</span><button data-b="hidhide">Скрыть снова</button></div>'+h;
   b.innerHTML=h;
 }
@@ -1802,9 +1867,13 @@ $('#btnKeys').onclick=()=>openKeySearch();
 $('#banner').addEventListener('click',e=>{
   const b=e.target.closest('[data-b]');if(!b)return;
   if(b.dataset.b==='hidhide'){hidHide();return}
+  if(b.dataset.b==='remopen'){showEntry(b.dataset.id);return}
+  if(b.dataset.b==='remdone'){const e=get(b.dataset.id);if(e)act(()=>{delete e.rem},'Напоминание снято');return}
+  if(b.dataset.b==='remmore'){S.settings.remAll=!S.settings.remAll;save();renderBanner();return}
   if(b.dataset.b==='export')exportFile();
   else{S.settings.snoozeUntil=Date.now()+3*DAY;save();renderBanner()}
 });
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){try{renderBanner()}catch(e){}}});
 onWin('scroll',()=>{$('#top').style.display=(WIN.scrollY>400&&!stack.some(x=>x.el))?'block':'none'},{passive:true});
 $('#top').onclick=()=>WIN.scrollTo({top:0,behavior:'smooth'});
 
@@ -1884,7 +1953,7 @@ function entryHTML(e){
   if(e.desc)B.desc='<h4>Описание</h4><div class="txt">'+rich(e.desc)+'</div>';
   if(e.steps)B.steps='<h4>Инструкция</h4><div class="txt">'+rich(e.steps)+'</div>';
   if(e.note)B.note='<h4>Примечание</h4><div class="txt">'+rich(e.note)+'</div>';
-  return h+ordOf(e).map(k=>B[k]||'').join('')+'<h4>Изменено</h4><div class="hint">'+fmt(e.updated)+'</div></div>';
+  return h+ordOf(e).map(k=>B[k]||'').join('')+(e.rem?'<h4>Напоминание</h4><div class="hint">Срок '+dmy(e.rem.d)+(e.rem.n?', напоминать за '+e.rem.n+' '+pl(e.rem.n,['день','дня','дней']):', в день срока')+'</div>':'')+'<h4>Изменено</h4><div class="hint">'+fmt(e.updated)+'</div></div>';
 }
 async function copyText(t,msg){
   try{await WIN.navigator.clipboard.writeText(t);toast(msg)}catch(_){
@@ -2525,7 +2594,7 @@ function openForm(id,ctx){
     note:'<div class="edw"><textarea data-f="note" rows="2"></textarea><div class="pvbox" hidden></div></div>'+tools,
     group:'<select data-f="group"><option value="">Без группы</option>'+gs.map(g=>'<option value="'+g.id+'">'+esc(g.label)+'</option>').join('')+'</select>'
   };
-  body.innerHTML='<div class="fld"><label>Название</label><input data-f="title" type="search" enterkeyhint="done" autocomplete="off"></div><div class="fld tagsf"><label>Теги</label><input data-f="tags" type="search" enterkeyhint="done" autocomplete="off" placeholder="через запятую, например: SolidWorks, чертежи"><button type="button" class="btn lnk tagtg"></button><div class="tagsug"></div></div><div class="adds"></div>'+
+  body.innerHTML='<div class="fld"><label>Название</label><input data-f="title" type="search" enterkeyhint="done" autocomplete="off"></div><div class="fld tagsf"><label>Теги</label><input data-f="tags" type="search" enterkeyhint="done" autocomplete="off" placeholder="через запятую, например: SolidWorks, чертежи"><button type="button" class="btn lnk tagtg"></button><div class="tagsug"></div></div><div class="adds"></div><div class="fld remf" hidden><label>Напоминание<button type="button" class="btn lnk" data-remrm>убрать</button></label><div class="two"><div><label>Срок</label><input data-f="remD" type="date"></div><div><label>Напомнить за, дней</label><input data-f="remN" type="number" inputmode="numeric" min="0" max="365" value="7"></div></div><div class="hint remh"></div></div>'+
     opts.map(([k,l])=>wrap(k,l,inner[k])).join('')+'<div class="err" hidden></div>';
   {const anc=$('[data-o=group]',body)||$('.err',body);ordOf(e).forEach(k=>{const x=$('[data-o='+k+']',body);if(x)anc.before(x)})}
   const ordNow=()=>$$('.opt',body).map(x=>x.dataset.o).filter(k=>k!=='group');
@@ -2541,7 +2610,10 @@ function openForm(id,ctx){
   const hkBox=$('[data-hk]',body);if(hkBox)hkBox.append(hk.el);
   const ed={keylist:listEditor('keys',e?e.keylist:[],e&&e.id),cmdlist:listEditor('cmds',e?e.cmdlist:[],e&&e.id)};
   $('[data-le=keylist]',body).append(ed.keylist.el);$('[data-le=cmdlist]',body).append(ed.cmdlist.el);
-  const raw=()=>{const o={hotkey:hk.get(),keylist:ed.keylist.get(),cmdlist:ed.cmdlist.get(),ord:ordNow().join()};$$('[data-f]',body).forEach(x=>o[x.dataset.f]=x.value);return o};
+  const raw=()=>{const o={hotkey:hk.get(),keylist:ed.keylist.get(),cmdlist:ed.cmdlist.get(),ord:ordNow().join(),rem:remOn?1:0};$$('[data-f]',body).forEach(x=>o[x.dataset.f]=x.value);return o};
+  let remOn=!!(e&&e.rem);
+  if(remOn){$('[data-f=remD]',body).value=e.rem.d;$('[data-f=remN]',body).value=e.rem.n}
+  if(!syncCfg())$('.remh',body).textContent='Синхронизация не настроена: в Telegram не уйдёт.';
   let init=JSON.stringify(raw());
   const fitMax=()=>{const sh=body.closest('.sheet'),sb=body.closest('.sheet-body');if(!sh||!sb)return 320;
     if(sh.classList.contains('typing'))return Math.max(150,sb.clientHeight-120);
@@ -2626,9 +2698,11 @@ function openForm(id,ctx){
   let moreOpen=false;
   const refresh=()=>{
     $$('.opt',body).forEach(x=>{x.hidden=!shown.has(x.dataset.o)});
+    $('.remf',body).hidden=!remOn;
     const rest=opts.filter(([k])=>!shown.has(k)),bt=([k,l])=>'<button type="button" class="btn" data-add="'+k+'">+ '+l+'</button>';
     const hid=addHidden(),ess=rest.filter(([k])=>!hid.includes(k)),more=rest.filter(([k])=>hid.includes(k));
     $('.adds',body).innerHTML=ess.map(bt).join('')+(more.length?(moreOpen?more.map(bt).join('')+'<button type="button" class="btn" data-more>Свернуть ▴</button>':'<button type="button" class="btn" data-more>Ещё ▾</button>'):'');
+    if(!remOn){const ad=$('.adds',body),b0='<button type="button" class="btn" data-add="rem">+ Напоминание</button>',mb=$('[data-more]',ad);mb?mb.insertAdjacentHTML('beforebegin',b0):ad.insertAdjacentHTML('beforeend',b0)}
     {const vs=$$('.opt',body).filter(x=>!x.hidden&&x.dataset.o!=='group');vs.forEach((x,i)=>{const u=$('[data-mv="-1"]',x),d=$('[data-mv="1"]',x);if(u)u.disabled=i===0;if(d)d.disabled=i===vs.length-1})}
     $$('textarea',body).forEach(t=>{if(!t.closest('.opt').hidden)fit(t)});pvAll();
   };
@@ -2655,8 +2729,9 @@ function openForm(id,ctx){
         else fmtText(ta,ins.dataset.ins);
         rs();WIN.requestAnimationFrame(rs);updateFmt(ta);hpush()}
     }else if(a&&a.closest('.adds')){
-      const k=a.dataset.add;shown.add(k);moreOpen=false;refresh();
+      const k=a.dataset.add;if(k==='rem'){remOn=true;refresh();const f0=$('[data-f=remD]',body);if(f0)f0.focus();return}shown.add(k);moreOpen=false;refresh();
       const f=$('[data-o='+k+'] [data-f]',body)||$('[data-o='+k+'] .a',body)||$('[data-o='+k+'] .slot.act input',body)||$('[data-o='+k+'] .slot input',body);if(f&&k!=='group')f.focus();
+    }else if(ev.target.closest('[data-remrm]')){remOn=false;$('[data-f=remD]',body).value='';$('[data-f=remN]',body).value='7';refresh();
     }else if(r){
       const k=r.dataset.rm,isList=k==='keylist'||k==='cmdlist',f=$('[data-o='+k+'] [data-f]',body);
       const has=k==='hotkey'?!!hk.get():isList?ed[k].get().length>0:!!(f&&f.value.trim());
@@ -2684,11 +2759,15 @@ function openForm(id,ctx){
   const commit=next=>{
     const v=raw();
     if(!FIELDS.some(([k])=>(v[k]||'').trim())&&!v.keylist.length&&!v.cmdlist.length){const er=$('.err',body);er.hidden=false;er.textContent='Заполните хотя бы одно поле.';return}
+    let rem=null;
+    if(remOn){const d=(v.remD||'').trim();if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){const er=$('.err',body);er.hidden=false;er.textContent='Укажите срок напоминания.';return}
+      let n=parseInt(v.remN,10);if(!(n>=0&&n<=365))n=7;rem={d,n}}
     const gid=v.group||null,now=Date.now(),snap=e?JSON.stringify(S):null;
     if(gid){const pg0=grp(gid);if(pg0)pg0.collapsed=false}
-    if(e){const oldG=e.groupId||null;FIELDS.forEach(([k])=>e[k]=(v[k]||'').trim());e.keylist=v.keylist;e.cmdlist=v.cmdlist;e.tags=tagsArr(v.tags);e.ord=ordNow().join()===BLK.join()?[]:ordNow();if(gid!==oldG)e.o=nextO(tabId,gid);e.groupId=gid;e.updated=now}
-    else{const n={id:uid(),tabId,groupId:gid,fav:false,favG:false,status:'active',o:nextO(tabId,gid),bundle:null,created:now,updated:now,keylist:v.keylist,cmdlist:v.cmdlist,tags:tagsArr(v.tags),opens:0,opened:0,attachments:[],meta:null,ord:ordNow().join()===BLK.join()?[]:ordNow()};FIELDS.forEach(([k])=>n[k]=(v[k]||'').trim());S.entries.push(n)}
+    if(e){const oldG=e.groupId||null;FIELDS.forEach(([k])=>e[k]=(v[k]||'').trim());e.keylist=v.keylist;e.cmdlist=v.cmdlist;e.tags=tagsArr(v.tags);e.ord=ordNow().join()===BLK.join()?[]:ordNow();if(gid!==oldG)e.o=nextO(tabId,gid);e.groupId=gid;e.updated=now;if(rem)e.rem=rem;else delete e.rem}
+    else{const n={id:uid(),tabId,groupId:gid,fav:false,favG:false,status:'active',o:nextO(tabId,gid),bundle:null,created:now,updated:now,keylist:v.keylist,cmdlist:v.cmdlist,tags:tagsArr(v.tags),opens:0,opened:0,attachments:[],meta:null,ord:ordNow().join()===BLK.join()?[]:ordNow()};FIELDS.forEach(([k])=>n[k]=(v[k]||'').trim());if(rem)n.rem=rem;S.entries.push(n)}
     init=JSON.stringify(raw());sh.close();
+    remNotify=!!rem;
     const okSave=save();render();
     const dupE=(()=>{const cur=e||S.entries[S.entries.length-1];if(!cur||!cur.hotkey)return null;const k=comboSet(cur.hotkey);if(!k)return null;const kk=k.join('|');return S.entries.find(o=>o!==cur&&o.status==='active'&&o.tabId===cur.tabId&&entryCombos(o,false).some(c=>c.key===kk))||null})();
     toast(okSave?(dupE?'Запись сохранена. Такая клавиша уже есть в «'+titleOf(dupE)+'»':'Запись сохранена'):'Не удалось сохранить в браузере — сделайте экспорт',okSave&&snap?()=>{const st=S.settings;S=JSON.parse(snap);S.settings=st;hidSanitize();save();render()}:null);
@@ -3823,13 +3902,13 @@ function syncErrText(e){
 const devName=()=>/Android/i.test(navigator.userAgent)?'Android':/Windows/i.test(navigator.userAgent)?'Windows':'устройство';
 function b64Utf8(str){const b=new TextEncoder().encode(str);let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(s)}
 /* отпечатки содержимого: любое изменение записи, группы или вкладки даёт новый отпечаток и время изменения */
-const SYF={e:['id','tabId','groupId','title','hotkey','command','desc','steps','note','keylist','cmdlist','fav','favG','status','bundle','meta','created','updated','attachments','tags','ord','hid'],g:['id','tabId','parentId','name','status','bundle','meta','hid'],t:['id','name','arch','hid']};
+const SYF={e:['id','tabId','groupId','title','hotkey','command','desc','steps','note','keylist','cmdlist','fav','favG','status','bundle','meta','created','updated','attachments','tags','ord','hid','rem'],g:['id','tabId','parentId','name','status','bundle','meta','hid'],t:['id','name','arch','hid']};
 const SYO={e:['o','favO'],g:['o'],t:['o']};
 function stab(v){if(Array.isArray(v))return '['+v.map(stab).join(',')+']';if(v&&typeof v==='object')return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stab(v[k])).join(',')+'}';return JSON.stringify(v===undefined?null:v)}
 function h53(str){let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<str.length;i++){const c=str.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return (4294967296*(2097151&h2)+(h1>>>0)).toString(36)}
 const SYC=['updated','created'];
-function sigC(k,x){return h53(stab(SYF[k].filter(f=>!SYC.includes(f)&&!(f==='tags'&&(!x.tags||!x.tags.length))&&!(f==='ord'&&(!x.ord||!x.ord.length))&&!(f==='hid'&&!x.hid)).map(f=>x[f])))}
-function sigOf(k,x,noOrd){return h53(stab(SYF[k].concat(noOrd?[]:SYO[k]).filter(f=>!(f==='tags'&&(!x.tags||!x.tags.length))&&!(f==='ord'&&(!x.ord||!x.ord.length))&&!(f==='hid'&&!x.hid)).map(f=>x[f])))}
+function sigC(k,x){return h53(stab(SYF[k].filter(f=>!SYC.includes(f)&&!(f==='tags'&&(!x.tags||!x.tags.length))&&!(f==='ord'&&(!x.ord||!x.ord.length))&&!(f==='hid'&&!x.hid)&&!(f==='rem'&&!x.rem)).map(f=>x[f])))}
+function sigOf(k,x,noOrd){return h53(stab(SYF[k].concat(noOrd?[]:SYO[k]).filter(f=>!(f==='tags'&&(!x.tags||!x.tags.length))&&!(f==='ord'&&(!x.ord||!x.ord.length))&&!(f==='hid'&&!x.hid)&&!(f==='rem'&&!x.rem)).map(f=>x[f])))}
 function syncChanges(){
   /* что изменилось после последней синхронизации: [есть ли изменения, самое раннее время изменения] */
   const sy=syncSt(),k=sy.known;let n=0,first=0,dirty=false;
@@ -3869,7 +3948,7 @@ function stampAll(){
 }
 const KS3=[['tabs','t'],['groups','g'],['entries','e']];
 const LOCALONLY={t:['archOpen'],g:['collapsed'],e:['opens','opened']};
-const SYLBL={hid:'скрытие',ord:'порядок блоков',title:'название',hotkey:'горячая клавиша',command:'команда',desc:'описание',steps:'инструкция',note:'примечание',keylist:'список клавиш',cmdlist:'список команд',tags:'теги',tabId:'вкладка',groupId:'группа',fav:'закреп в группе',favG:'избранное',status:'статус',name:'название',parentId:'вложенность',arch:'архив вкладки',bundle:'набор',attachments:'вложения'};
+const SYLBL={rem:'напоминание',hid:'скрытие',ord:'порядок блоков',title:'название',hotkey:'горячая клавиша',command:'команда',desc:'описание',steps:'инструкция',note:'примечание',keylist:'список клавиш',cmdlist:'список команд',tags:'теги',tabId:'вкладка',groupId:'группа',fav:'закреп в группе',favG:'избранное',status:'статус',name:'название',parentId:'вложенность',arch:'архив вкладки',bundle:'набор',attachments:'вложения'};
 function syDiff(a,b,k){const r=[];SYF[k].forEach(f=>{const l=SYLBL[f];const ea=f==='ord'&&!(a.ord&&a.ord.length),eb=f==='ord'&&!(b.ord&&b.ord.length);if(l&&!(ea&&eb)&&stab(a[f])!==stab(b[f]))r.push(l)});return r}
 function syncMerge(L,R,B,PR,now,BC){
   const st={up:0,down:0,del:0,conf:0,grp:0,items:[]},purged=Object.assign({},PR),F={tabs:[],groups:[],entries:[]};
@@ -4244,9 +4323,13 @@ if(storageFailed)renderBanner();
 <li><b>Список клавиш</b> и <b>Список команд</b> — таблицы «клавиша (команда) — пояснение». В списке можно делать заголовки-разделы и разделители, а также менять колонки местами (в записи и в настройках записи).</li>
 <li><b>Описание</b>, <b>Инструкция</b>, <b>Примечание</b> — свободный текст с разметкой (ниже).</li>
 <li><b>Группа</b> — в какую папку вкладки поместить запись.</li>
+<li><b>Напоминание</b> — необязательно: срок (дата) и «за сколько дней начать напоминать». Кнопка «+ Напоминание» в редакторе.</li>
 <li><b>Теги</b> — метки для быстрого отбора (включаются в меню ☰ → «Настройки» → «Оформление» → «Функции»).</li>
 </ul>
 <p>Порядок блоков внутри записи можно менять — у блоков в редакторе есть стрелки. Списки клавиш и команд в просмотре и редакторе можно сворачивать под заголовком, состояние запоминается.</p>
+
+<h4>Напоминания</h4>
+<p>Когда пора, наверху экрана появляется полоса: название записи и сколько осталось дней (после срока — «просрочено»). Нажатие на строку открывает запись, «Готово» снимает напоминание (его можно отменить). Если подключена синхронизация, напоминание приходит и в Telegram-бот: в утренней сводке, каждый день, пока не нажмёте «Готово» в Telegram. Эта кнопка отключает напоминания только в боте, в приложении нажмите «Готово» отдельно. Скрытые записи в полосу и в бот не попадают. Название записи уходит в Telegram, не пишите в нём ничего секретного.</p>
 
 <h4>Копирование одним нажатием</h4>
 <p>В открытой записи нажатие на горячую клавишу, команду, строку списка или выделенный фрагмент копирует его в буфер обмена. Рядом со списками есть кнопки «копировать список». Копирование подсвечивается.</p>
